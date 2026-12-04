@@ -9,7 +9,7 @@
   sw.py skills [PATH...] [--json]   scan installed agent skills/plugins for malware shapes (ClawHub 2026)
   sw.py agentperms [FILE...] [--json] audit agent permission settings (default ~/.claude/settings*.json); never writes
 """
-import argparse, base64, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
+import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
 # --- repo scan ---------------------------------------------------------------
 RULES = [
@@ -334,29 +334,48 @@ def scan_skills(roots):
 # agentperms: read-only audit of agent permission files. Never writes any settings file.
 # Provenance: technique id alla-policy-gate, written fresh after the policy checklist in
 # https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/ai_agent_governance (Apache-2.0).
-SECRET_DENY = {"Read(**/.env*)": ".env", "Read(**/.ssh/**)": ".ssh", "Read(**/*.pem)": "pem", "Read(**/*id_rsa*)": "id_rsa",
-               "Read(**/*.key)": ".key", "Read(**/credentials*)": "credentials"}
+SECRET_DENY = {"Read(**/.env*)": ("/p/.env", "~/p/.env.local"), "Read(**/.ssh/**)": ("/home/u/.ssh/config", "~/.ssh/config"),
+               "Read(**/*.pem)": ("/p/server.pem",), "Read(**/*id_rsa*)": ("/home/u/.ssh/id_rsa", "~/.ssh/id_rsa"),
+               "Read(**/*.key)": ("/p/tls.key",), "Read(**/credentials*)": ("/home/u/.aws/credentials",)}
+BASH_WIDE = {"Bash", "Bash(*)", "Bash(**)", "Bash(:*)", "Bash(*:*)", "Bash(*:**)"}
+
+
+def _read_covers(rule, probes):
+    m = re.fullmatch(r"Read[(](.+)[)]", rule.strip())
+    return bool(m) and any(fnmatch.fnmatchcase(pr, m.group(1)) for pr in probes)
 
 
 def agentperms_findings(data):
-    """Findings for one parsed settings dict: (severity, code, detail)."""
+    """Findings for one parsed settings dict: (severity, code, detail), and the deny rules to suggest."""
     perms = data.get("permissions") or {}
-    allow, deny = perms.get("allow") or [], perms.get("deny") or []
-    out = []
-    wide = [r for r in allow if r.replace(" ", "") in ("Bash", "Bash(*)", "Bash(**)", "Bash(:*)")]
+    if not isinstance(perms, dict):
+        return [("high", "schema", "permissions is not an object")], list(SECRET_DENY)
+    out, lists = [], {}
+    for k in ("allow", "deny"):
+        v = perms.get(k) or []
+        if not isinstance(v, list) or not all(isinstance(r, str) for r in v):
+            out.append(("high", "schema", f"permissions.{k} is not a list of strings"))
+            v = []
+        lists[k] = v
+    allow, deny = lists["allow"], lists["deny"]
+    wide = [r for r in allow if r.replace(" ", "") in BASH_WIDE]
     out.append(("high", "bash-wide-open", "allow has " + ", ".join(wide)) if wide else ("ok", "bash-wide-open", "no blanket Bash allow"))
-    dj = " ".join(deny).lower()
-    missing = [k for k, tag in SECRET_DENY.items() if tag.lower() not in dj]
+    missing = [k for k, probes in SECRET_DENY.items() if not any(_read_covers(r, probes) for r in deny)]
     if len(missing) == len(SECRET_DENY):
-        out.append(("high", "no-secret-deny", "no deny rule for .env, .ssh or key files"))
+        out.append(("high", "no-secret-deny", "no Read deny rule for .env, .ssh or key files"))
     else:
         out.append(("warn" if missing else "ok", "no-secret-deny", "missing: " + ", ".join(missing) if missing else "secret files denied"))
-    mode = perms.get("defaultMode") or data.get("defaultMode")
+    mode = perms.get("defaultMode", data.get("defaultMode"))
     out.append(("high", "bypass-mode", "defaultMode is bypassPermissions") if mode == "bypassPermissions" else ("ok", "bypass-mode", f"defaultMode {mode or 'default'}"))
-    net = (data.get("sandbox") or {}).get("network") or {}
-    has_net = bool(net.get("allowedDomains")) or any(r.startswith("WebFetch(domain:") for r in allow)
-    out.append(("ok" if has_net else "warn", "no-net-allowlist", "network allowlist set" if has_net else "no sandbox network allowlist"))
-    pre = (data.get("hooks") or {}).get("PreToolUse")
+    sb = data.get("sandbox") if isinstance(data.get("sandbox"), dict) else {}
+    net = sb.get("network") if isinstance(sb.get("network"), dict) else {}
+    doms = [d for d in (net.get("allowedDomains") or []) if isinstance(d, str) and d.strip() != "*"]
+    doms += [r for r in allow if r.startswith("WebFetch(domain:") and r.strip() not in ("WebFetch(domain:*)", "WebFetch(domain:**)")]
+    out.append(("ok" if doms else "warn", "no-net-allowlist", "network allowlist set" if doms else "no sandbox network allowlist"))
+    if any(r.replace(" ", "") in ("WebFetch", "WebFetch(*)", "WebFetch(domain:*)") for r in allow):
+        out.append(("warn", "webfetch-wide-open", "WebFetch allowed for every domain"))
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    pre = hooks.get("PreToolUse")
     out.append(("ok" if pre else "warn", "no-pretooluse-hook", "PreToolUse hook present" if pre else "no PreToolUse hook"))
     return out, missing
 

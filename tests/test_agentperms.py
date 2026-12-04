@@ -21,7 +21,7 @@ def run(*args):
 class AgentPerms(unittest.TestCase):
     def test_bad(self):
         self.assertEqual(codes("bad.json", "high"), {"bash-wide-open", "no-secret-deny", "bypass-mode"})
-        self.assertEqual(codes("bad.json", "warn"), {"no-net-allowlist", "no-pretooluse-hook"})
+        self.assertEqual(codes("bad.json", "warn"), {"no-net-allowlist", "no-pretooluse-hook", "webfetch-wide-open"})
         rc, out = run(os.path.join(FX, "bad.json"))
         self.assertEqual(rc, 1)
         self.assertIn("Read(**/.ssh/**)", out)
@@ -51,6 +51,23 @@ class AgentPerms(unittest.TestCase):
             with open(fp, "w", encoding="utf-8") as f:
                 f.write("{not json")
             self.assertEqual(run(fp)[0], 1)
+
+    def test_fake_secret_denies_do_not_count(self):
+        self.assertEqual(codes("fake-deny.json", "high"), {"bash-wide-open", "no-secret-deny"})
+
+    def test_bash_star_star(self):
+        self.assertIn("bash-wide-open", codes("bash-star-star.json", "high"))
+
+    def test_webfetch_wildcard_is_not_allowlist(self):
+        w = codes("webfetch-wide.json", "warn")
+        self.assertTrue({"no-net-allowlist", "webfetch-wide-open"} <= w, w)
+
+    def test_schema(self):
+        self.assertIn("schema", codes("schema.json", "high"))
+        self.assertEqual(run(os.path.join(FX, "schema.json"))[0], 1)
+
+    def test_mode_from_permissions(self):
+        self.assertIn("bypass-mode", codes("mode-nested.json", "high"))
 
     def test_never_writes(self):
         fps = [os.path.join(FX, n) for n in ("bad.json", "good.json", "partial.json")]
