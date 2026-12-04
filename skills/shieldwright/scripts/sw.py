@@ -7,6 +7,7 @@
   sw.py pwned                       Pwned Passwords range check; reads the password from a hidden prompt, sends 5 hex chars
   sw.py incident [NAME]             ordered checklist for an incident (no NAME lists them)
   sw.py skills [PATH...] [--json]   scan installed agent skills/plugins for malware shapes (ClawHub 2026)
+  sw.py agentperms [FILE...] [--json] audit agent permission settings (default ~/.claude/settings*.json); never writes
 """
 import argparse, base64, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
@@ -330,6 +331,55 @@ def scan_skills(roots):
     return finds, files
 
 
+# agentperms: read-only audit of agent permission files. Never writes any settings file.
+# Provenance: technique id alla-policy-gate, written fresh after the policy checklist in
+# https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_ai_agents/single_agent_apps/ai_agent_governance (Apache-2.0).
+SECRET_DENY = {"Read(**/.env*)": ".env", "Read(**/.ssh/**)": ".ssh", "Read(**/*.pem)": "pem", "Read(**/*id_rsa*)": "id_rsa",
+               "Read(**/*.key)": ".key", "Read(**/credentials*)": "credentials"}
+
+
+def agentperms_findings(data):
+    """Findings for one parsed settings dict: (severity, code, detail)."""
+    perms = data.get("permissions") or {}
+    allow, deny = perms.get("allow") or [], perms.get("deny") or []
+    out = []
+    wide = [r for r in allow if r.replace(" ", "") in ("Bash", "Bash(*)", "Bash(**)", "Bash(:*)")]
+    out.append(("high", "bash-wide-open", "allow has " + ", ".join(wide)) if wide else ("ok", "bash-wide-open", "no blanket Bash allow"))
+    dj = " ".join(deny).lower()
+    missing = [k for k, tag in SECRET_DENY.items() if tag.lower() not in dj]
+    if len(missing) == len(SECRET_DENY):
+        out.append(("high", "no-secret-deny", "no deny rule for .env, .ssh or key files"))
+    else:
+        out.append(("warn" if missing else "ok", "no-secret-deny", "missing: " + ", ".join(missing) if missing else "secret files denied"))
+    mode = perms.get("defaultMode") or data.get("defaultMode")
+    out.append(("high", "bypass-mode", "defaultMode is bypassPermissions") if mode == "bypassPermissions" else ("ok", "bypass-mode", f"defaultMode {mode or 'default'}"))
+    net = (data.get("sandbox") or {}).get("network") or {}
+    has_net = bool(net.get("allowedDomains")) or any(r.startswith("WebFetch(domain:") for r in allow)
+    out.append(("ok" if has_net else "warn", "no-net-allowlist", "network allowlist set" if has_net else "no sandbox network allowlist"))
+    pre = (data.get("hooks") or {}).get("PreToolUse")
+    out.append(("ok" if pre else "warn", "no-pretooluse-hook", "PreToolUse hook present" if pre else "no PreToolUse hook"))
+    return out, missing
+
+
+def default_settings_files():
+    h = os.path.expanduser("~")
+    c = [os.path.join(h, ".claude", "settings.json"), os.path.join(h, ".claude", "settings.local.json")]
+    return [f for f in c if os.path.isfile(f)] or c[:1]
+
+
+def agentperms_report(files):
+    report = {}
+    for fp in files:
+        try:
+            with open(fp, encoding="utf-8") as f:
+                data = json.load(f)
+            finds, missing = agentperms_findings(data if isinstance(data, dict) else {})
+        except (OSError, ValueError) as e:
+            finds, missing = [("high", "unreadable", f"{type(e).__name__}: {e}")], []
+        report[fp] = {"findings": finds, "suggested_deny": missing}
+    return report
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="sw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -340,7 +390,23 @@ def main(argv=None):
     sub.add_parser("pwned")
     ic = sub.add_parser("incident"); ic.add_argument("name", nargs="?")
     sk = sub.add_parser("skills"); sk.add_argument("paths", nargs="*"); sk.add_argument("--json", action="store_true")
+    ap = sub.add_parser("agentperms"); ap.add_argument("files", nargs="*"); ap.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
+
+    if args.cmd == "agentperms":
+        report = agentperms_report(args.files or default_settings_files())
+        if args.json:
+            print(json.dumps({fp: {"findings": [dict(zip(("severity", "code", "detail"), f)) for f in r["findings"]],
+                                   "suggested_deny": r["suggested_deny"]} for fp, r in report.items()}, indent=1))
+        else:
+            for fp, r in report.items():
+                print(fp)
+                for sev, code, det in r["findings"]:
+                    print(f"  {'HIGH' if sev == 'high' else sev:4} {code:20} {det}")
+                if r["suggested_deny"]:
+                    print('  paste into permissions.deny: ' + json.dumps(r["suggested_deny"]))
+            print("read-only: nothing was changed; apply rules yourself (agents may not edit their own permissions).")
+        return 1 if any(f[0] == "high" for r in report.values() for f in r["findings"]) else 0
 
     if args.cmd == "skills":
         roots = args.paths or default_skill_roots()

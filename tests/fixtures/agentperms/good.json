@@ -1,0 +1,5 @@
+{"permissions": {"allow": ["Bash(git status:*)", "WebFetch(domain:github.com)"],
+  "deny": ["Read(**/.env*)", "Read(**/.ssh/**)", "Read(**/*.pem)", "Read(**/*id_rsa*)", "Read(**/*.key)", "Read(**/credentials*)"],
+  "defaultMode": "default"},
+ "sandbox": {"network": {"allowedDomains": ["github.com"]}},
+ "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "guard"}]}]}}

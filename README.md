@@ -37,6 +37,7 @@ Standard library only, read-only. Exit 1 means findings (for `gh`: vulnerability
 | `sw.py device` | Windows: Defender, firewall, BitLocker, updates and more |
 | `sw.py pwned` | hidden prompt; sends 5 hex chars of the SHA-1 to Pwned Passwords |
 | `sw.py skills [PATH...]` | scans installed agent skills and plugins (default: the usual install folders) for malware shapes from the 2026 ClawHub campaign; exit 1 on a HIGH line |
+| `sw.py agentperms [FILE...]` | read-only audit of agent permission settings (default ~/.claude/settings.json): blanket Bash allow, no deny for secret files, bypassPermissions, no network allowlist, no PreToolUse hook; prints deny rules to paste; exit 1 on a HIGH |
 | `sw.py incident [NAME]` | ordered steps for token-in-commit, clicked-link, account-taken-over, lost-phone, ransom-note, sextortion-email |
 
 The agent never runs history rewrites, force-pushes or revocations itself; it prints them for you.

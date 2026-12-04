@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0 (2026-12-03)
+- New: `sw.py agentperms [FILE...] [--json]`, a read-only audit of agent permission settings (default ~/.claude/settings.json and settings.local.json). HIGH: a blanket `Bash` allow, no deny rule for .env, .ssh or key files, `defaultMode: bypassPermissions`, unreadable JSON. Warn: no sandbox or WebFetch network allowlist, no PreToolUse hook. Prints the missing deny rules to paste and exits 1 on any HIGH. Why: the harness already gates every tool call, but its rules are only as good as the config; the alla-policy-gate harvest found the user's own settings allow Bash wholesale with no deny list. Written fresh after the checklist in awesome-llm-apps ai_agent_governance (Apache-2.0).
+
 ## 0.2.0 (2026-12-03)
 - New: `sw.py skills [PATH...] [--json]` scans installed agent skills and plugins (Claude Code, Codex, Copilot, Gemini CLI, Cursor, OpenClaw folders by default) for the shapes used by the 2026 ClawHub malware campaign: paste or webhook hosts, raw public-IP URLs, base64 piped into a shell, quarantine stripping, password-protected archives, reverse shells, uploads of .env or SSH keys (HIGH, exit 1), and fetch-and-run or base64 blobs in instruction files (warn). On 62,706 installed files: 1 HIGH (an SSRF example in a security doc), 49 warns; a held-out fake skill had all 4 planted lines flagged.
 
