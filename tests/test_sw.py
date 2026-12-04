@@ -39,6 +39,24 @@ class Scan(unittest.TestCase):
                 self.assertEqual([x["rule"] for x in f], ["private-key"])
 
 
+class Changed(unittest.TestCase):
+    def test_uncommitted_untracked_and_staged(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, check=True)
+            run("init", "-q"); run("config", "user.email", "t@t"); run("config", "user.name", "t")
+            open(os.path.join(d, "a.txt"), "w").write("clean\n")
+            run("add", "."); run("commit", "-qm", "a")
+            self.assertEqual(sw.scan_changed(d)[1], [])
+            open(os.path.join(d, "new.cfg"), "w").write(f"tok={FAKE_GH}\n")
+            files, f = sw.scan_changed(d)
+            self.assertEqual((files, [x["rule"] for x in f]), (["new.cfg"], ["github-token"]))
+            self.assertNotIn(FAKE_GH, str(f))
+            self.assertEqual(sw.scan_repo(d)[1] if sw.scan_repo(d)[0] == "builtin" else [], [])
+            self.assertEqual(sw.scan_changed(d, staged=True)[1], [])
+            run("add", "new.cfg")
+            self.assertEqual([x["file"] for x in sw.scan_changed(d, staged=True)[1]], ["new.cfg"])
+
+
 class Gh(unittest.TestCase):
     def test_classify(self):
         self.assertEqual(sw.classify(404, "Vulnerability alerts are disabled."), "off")
