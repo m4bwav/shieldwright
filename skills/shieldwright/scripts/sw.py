@@ -9,6 +9,9 @@
   sw.py incident [NAME]             ordered checklist for an incident (no NAME lists them)
   sw.py skills [PATH...] [--json]   scan installed agent skills/plugins for malware shapes (ClawHub 2026)
   sw.py agentperms [FILE...] [--json] audit agent permission settings (default ~/.claude/settings*.json); never writes
+
+`changed`: technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT), harvest ac-secrets-scanner,
+https://github.com/github/awesome-copilot/tree/main/hooks/secrets-scanner (written fresh).
 """
 import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
