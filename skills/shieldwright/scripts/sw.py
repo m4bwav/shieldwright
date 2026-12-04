@@ -2,6 +2,7 @@
 """shieldwright sw.py - defensive, read-only checks. Never prints a secret in full.
 
   sw.py repo PATH [--json]          secret scan of a git repo's history (gitleaks if installed, else built-in regex)
+  sw.py changed [PATH] [--staged] [--json] scan only uncommitted changes (tracked diff vs HEAD plus untracked files)
   sw.py gh OWNER/REPO|OWNER [--json] GitHub security settings audit via `gh api`
   sw.py device [--json]             Windows checks without admin (Defender, firewall, updates, encryption, UAC, SMB1, RDP)
   sw.py pwned                       Pwned Passwords range check; reads the password from a hidden prompt, sends 5 hex chars
@@ -69,6 +70,40 @@ def scan_repo(path):
     if r.returncode:
         sys.exit(f"not a git repo: {path}")
     return "builtin", scan_text(r.stdout)
+
+
+# Changed-files scan: technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT);
+# written fresh. Catches a secret before it is committed, which the history scan cannot see.
+def changed_files(path, staged=False):
+    git = lambda *a: subprocess.run(["git", "-C", path, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if git("rev-parse", "--is-inside-work-tree").returncode:
+        sys.exit(f"not a git repo: {path}")
+    if staged:
+        return [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").stdout.splitlines() if f]
+    r = git("diff", "--name-only", "--diff-filter=ACMR", "HEAD")
+    if r.returncode:  # no commit yet
+        r = git("diff", "--name-only", "--diff-filter=ACMR")
+    files = r.stdout.splitlines() + git("ls-files", "--others", "--exclude-standard").stdout.splitlines()
+    return sorted({f for f in files if f})
+
+
+def scan_changed(path, staged=False):
+    out, files = [], changed_files(path, staged)
+    for rel in files:
+        if staged:
+            text = subprocess.run(["git", "-C", path, "show", ":" + rel], capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace").stdout
+        else:
+            try:
+                with open(os.path.join(path, rel), encoding="utf-8", errors="replace") as fh:
+                    text = fh.read(2_000_000)
+            except OSError:
+                continue
+        if "\0" in text[:8192]:
+            continue  # binary
+        body = "+++ b/" + rel + "\n" + "\n".join("+" + ln for ln in text.splitlines())
+        out += [dict(f, commit=None) for f in scan_text(body)]
+    return files, out
 
 
 # --- gh audit ----------------------------------------------------------------
@@ -403,6 +438,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="sw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("repo"); a.add_argument("path"); a.add_argument("--json", action="store_true")
+    c = sub.add_parser("changed"); c.add_argument("path", nargs="?", default=".")
+    c.add_argument("--staged", action="store_true"); c.add_argument("--json", action="store_true")
     g = sub.add_parser("gh"); g.add_argument("target"); g.add_argument("--json", action="store_true")
     g.add_argument("--limit", type=int, default=100)
     dv = sub.add_parser("device"); dv.add_argument("--json", action="store_true")
@@ -469,6 +506,18 @@ def main(argv=None):
         for i, step in enumerate(INCIDENTS[args.name], 1):
             print(f"{i}. {step}")
         return 0
+
+    if args.cmd == "changed":
+        files, finds = scan_changed(args.path, args.staged)
+        if args.json:
+            print(json.dumps({"files": len(files), "findings": finds}, indent=1))
+        else:
+            print(f"changed files: {len(files)}  findings: {len(finds)}")
+            for f in finds:
+                print(f"  {f['rule']:22} {f['file']} {f['match']}")
+            if finds:
+                print("not committed yet: remove the value and load it from the environment; rotate it if it was ever pushed")
+        return 1 if finds else 0
 
     if args.cmd == "repo":
         engine, finds = scan_repo(args.path)

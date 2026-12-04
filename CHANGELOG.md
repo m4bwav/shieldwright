@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0 (2026-12-04)
+- New: `sw.py changed [PATH] [--staged] [--json]` scans only what is not committed yet (tracked files changed against HEAD plus untracked files not ignored, or the staged blobs with `--staged`) with the built-in rules, masked, exit 1 on findings. Why: `sw.py repo` reads history only, so a key written into a file this session is invisible to it until it is committed; reproduced on a fake repo (uncommitted token: repo 0 findings, changed 1). Meant for the end of an agent session or a pre-commit hook. Technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT), written fresh.
+
 ## 0.3.0 (2026-12-03)
 - New: `sw.py agentperms [FILE...] [--json]` (deny rules count only as whole Read(...) patterns that cover the secret path; wildcard Bash and WebFetch forms caught; non-list allow or deny is a schema HIGH), a read-only audit of agent permission settings (default ~/.claude/settings.json and settings.local.json). HIGH: a blanket `Bash` allow, no deny rule for .env, .ssh or key files, `defaultMode: bypassPermissions`, unreadable JSON. Warn: no sandbox or WebFetch network allowlist, no PreToolUse hook. Prints the missing deny rules to paste and exits 1 on any HIGH. Why: the harness already gates every tool call, but its rules are only as good as the config; the alla-policy-gate harvest found the user's own settings allow Bash wholesale with no deny list. Written fresh after the checklist in awesome-llm-apps ai_agent_governance (Apache-2.0).
 
