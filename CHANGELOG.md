@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.0 (2026-12-03)
+- New: `sw.py skills [PATH...] [--json]` scans installed agent skills and plugins (Claude Code, Codex, Copilot, Gemini CLI, Cursor, OpenClaw folders by default) for the shapes used by the 2026 ClawHub malware campaign: paste or webhook hosts, raw public-IP URLs, base64 piped into a shell, quarantine stripping, password-protected archives, reverse shells, uploads of .env or SSH keys (HIGH, exit 1), and fetch-and-run or base64 blobs in instruction files (warn). On 62,706 installed files: 1 HIGH (an SSRF example in a security doc), 49 warns; a held-out fake skill had all 4 planted lines flagged.
+
 ## 0.1.2 (2026-11-21)
 - Fix: `sw.py gh` now exits 1 when it finds something, as the README and SKILL.md say; before it always exited 0. Vulnerability alerts, Dependabot alerts or secret scanning switched off, open alerts, and a write-default workflow token are marked WARN and count as findings. Regression tests added.
 
