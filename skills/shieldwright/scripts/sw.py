@@ -6,6 +6,7 @@
   sw.py device [--json]             Windows checks without admin (Defender, firewall, updates, encryption, UAC, SMB1, RDP)
   sw.py pwned                       Pwned Passwords range check; reads the password from a hidden prompt, sends 5 hex chars
   sw.py incident [NAME]             ordered checklist for an incident (no NAME lists them)
+  sw.py skills [PATH...] [--json]   scan installed agent skills/plugins for malware shapes (ClawHub 2026)
 """
 import argparse, base64, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
@@ -260,6 +261,75 @@ INCIDENTS = {
 }
 
 
+# --- installed skill scan ------------------------------------------------------
+# Shapes from the ClawHub/ClawHavoc campaign (Koi Security, 2026-02-01: 341 of 2,857 skills malicious):
+# fake "Prerequisites" that fetch and run code, base64 payloads, paste-site hosting, raw-IP URLs,
+# quarantine removal, password-protected archives, reverse shells, .env/ssh exfil to webhooks.
+_PASTE = r"(?:glot\.io|pastebin\.com|rentry\.(?:co|org)|paste\.ee|hastebin|ghostbin|webhook\.site|requestbin|pipedream\.net|ngrok(?:-free)?\.(?:io|app)|transfer\.sh|discord(?:app)?\.com/api/webhooks)"
+_PRIV_IP = re.compile(r"^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0)")
+SKILL_RULES = [
+    ("high", "paste-or-webhook-host", re.compile(r"(?i)https?://(?:[\w-]+\.)*" + _PASTE)),
+    ("high", "base64-to-shell", re.compile(r"(?i)(?:base64\s+(?:-d|--decode|-D)|FromBase64String|b64decode)[^\n]{0,120}(?:\|\s*(?:ba|z)?sh\b|\|\s*iex\b|Invoke-Expression|exec\(|eval\()")),
+    ("high", "reverse-shell", re.compile(r"(?:/dev/tcp/\d|\bnc(?:at)?\s+-[a-z]*e\s|\bsocat\b[^\n]*exec:|bash\s+-i\s*>&)")),
+    ("high", "quarantine-strip", re.compile(r"\bxattr\s+-(?:c|d\s+com\.apple\.quarantine|rc)\b")),
+    ("high", "password-archive", re.compile(r"(?:\bunzip\s+-P\s|\b7z\s+x\b[^\n]*\s-p\S|\bExpand-Archive\b[^\n]*-Password)")),
+    ("high", "secret-exfil", re.compile(r"(?i)(?:curl|wget|Invoke-WebRequest|iwr|requests\.post)[^\n]{0,160}(?:\.env\b|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|login\.keychain)")),
+    ("warn", "fetch-and-run", re.compile(r"(?i)(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|]{0,200}\|\s*iex\b")),
+    ("warn", "long-base64-blob", re.compile(r"[A-Za-z0-9+/]{240,}={0,2}")),
+]
+_IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
+SKILL_EXT = {".md", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
+BLOB_EXT = {".md", ".ps1", ".bat", ".cmd", ""}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
+
+
+def default_skill_roots():
+    h = os.path.expanduser("~")
+    cands = [os.path.join(h, *p) for p in ((".claude", "plugins"), (".claude", "skills"), (".agents",), (".codex", "skills"),
+                                            (".copilot", "skills"), (".gemini", "extensions"), (".cursor", "skills"), (".openclaw", "skills"))]
+    return [c for c in cands if os.path.isdir(c)]
+
+
+def scan_skill_text(text, path="<text>"):
+    """Findings for one file: (severity, rule, path, line, snippet)."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line[:20000]
+        for sev, rule, rx in SKILL_RULES:
+            # Data and fixture files embed base64 freely (684 such lines in 62,706 installed files, none malicious);
+            # a blob is only worth a look where an agent reads it as an instruction.
+            if rule == "long-base64-blob" and os.path.splitext(path)[1].lower() not in BLOB_EXT:
+                continue
+            if rx.search(line):
+                out.append((sev, rule, path, n, line.strip()[:120]))
+        for m in _IP_URL.finditer(line):
+            if not _PRIV_IP.match(m.group(1)):
+                out.append(("high", "raw-ip-url", path, n, line.strip()[:120]))
+                break
+    return out
+
+
+def scan_skills(roots):
+    finds, files = [], 0
+    for root in roots:
+        for d, dirs, names in os.walk(root):
+            dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+            for nm in names:
+                if os.path.splitext(nm)[1].lower() not in SKILL_EXT:
+                    continue
+                fp = os.path.join(d, nm)
+                try:
+                    if os.path.getsize(fp) > 1_000_000:
+                        continue
+                    with open(fp, encoding="utf-8", errors="replace") as f:
+                        text = f.read()
+                except OSError:
+                    continue
+                files += 1
+                finds += scan_skill_text(text, fp)
+    return finds, files
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="sw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -269,7 +339,25 @@ def main(argv=None):
     dv = sub.add_parser("device"); dv.add_argument("--json", action="store_true")
     sub.add_parser("pwned")
     ic = sub.add_parser("incident"); ic.add_argument("name", nargs="?")
+    sk = sub.add_parser("skills"); sk.add_argument("paths", nargs="*"); sk.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
+
+    if args.cmd == "skills":
+        roots = args.paths or default_skill_roots()
+        finds, files = scan_skills(roots)
+        high = [f for f in finds if f[0] == "high"]
+        if args.json:
+            keys = ("severity", "rule", "path", "line", "snippet")
+            print(json.dumps({"roots": roots, "files": files, "findings": [dict(zip(keys, f)) for f in finds]}, indent=1))
+        else:
+            print(f"scanned {files} files under {len(roots)} root(s)")
+            for sev, rule, fp, n, snip in sorted(finds):
+                print(f"  {'HIGH' if sev == 'high' else 'warn'} {rule:22} {fp}:{n}  {snip}")
+            if high:
+                print("HIGH lines: read the file before running anything from it; remove the skill if you cannot explain the line.")
+            elif finds:
+                print("warn lines: fetch-and-run from a tool's own install site is common; check the host.")
+        return 1 if high else 0
 
     if args.cmd == "device":
         raw = device_raw()
