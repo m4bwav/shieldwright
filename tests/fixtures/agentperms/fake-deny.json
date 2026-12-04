@@ -1,0 +1,1 @@
+{"permissions": {"allow": ["Bash(*:*)"], "deny": ["Edit(**/.env*)", "Bash(cat *.pem)", "Read(./id_rsa_notes)", "Read(**/.ssh-backup.txt)"]}}
