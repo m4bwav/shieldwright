@@ -8,12 +8,14 @@ Defensive only: it checks what you own and refuses attack tooling.
 
 ## Install
 
+New to this? Start with [Getting started](https://github.com/m4bwav/shieldwright/wiki/Getting-Started): it walks through installing Python and the plugin, step by step per OS.
+
 ```
 /plugin marketplace add m4bwav/shieldwright
 /plugin install shieldwright@shieldwright
 ```
 
-Needs Python 3.9+. `gh` (logged in) for the settings audit; gitleaks is used when installed.
+Needs [Python 3.9+](https://github.com/m4bwav/shieldwright/wiki/Install-Python). [`gh`](https://github.com/m4bwav/shieldwright/wiki/Install-GitHub-CLI) (logged in) for the settings audit; gitleaks is used when installed.
 
 Full documentation is on the [wiki](https://github.com/m4bwav/shieldwright/wiki): getting started, every `sw.py` command, the incident playbooks, FAQ.
 
