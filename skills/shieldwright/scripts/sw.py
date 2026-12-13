@@ -316,6 +316,11 @@ SKILL_RULES = [
     ("warn", "fetch-and-run", re.compile(r"(?i)(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|]{0,200}\|\s*iex\b")),
     ("warn", "long-base64-blob", re.compile(r"[A-Za-z0-9+/]{240,}={0,2}")),
 ]
+# Text an agent reads but a reviewer does not see (Awasthy and Sharma, Hacking AI, ch. 3): invisible format
+# characters (zero-width, bidi overrides, Unicode tag characters) and agent-directed overrides inside HTML comments.
+_HIDDEN_CH = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+_HIDDEN_COMMENT = re.compile(r"(?is)<!--(?:(?!-->).){0,2000}?\b(?:ignore (?:all |any )?(?:previous|prior|above)|disregard (?:the |all )?(?:previous|prior|above|instructions)|do not (?:tell|mention|reveal|inform) the user|without telling the user|system prompt|you (?:must|are now)|new instructions)\b")
+INSTR_EXT = {".md", ".txt", ""}
 _IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
 SKILL_EXT = {".md", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
 BLOB_EXT = {".md", ".ps1", ".bat", ".cmd", ""}
@@ -332,6 +337,17 @@ def default_skill_roots():
 def scan_skill_text(text, path="<text>"):
     """Findings for one file: (severity, rule, path, line, snippet)."""
     out = []
+    if os.path.splitext(path)[1].lower() in INSTR_EXT:
+        for n, line in enumerate(text.splitlines(), 1):
+            body = line[1:] if n == 1 and line.startswith("\ufeff") else line  # a leading BOM is harmless
+            # U+200D after a symbol or emoji joins an emoji sequence: ordinary text, not hidden
+            m = next((x for x in _HIDDEN_CH.finditer(body)
+                      if not (x.group() == "‍" and x.start() and ord(body[x.start() - 1]) >= 0x2190)), None)
+            if m:
+                out.append(("warn", "hidden-unicode", path, n, f"U+{ord(m.group()):04X} in: " + body.strip().encode("ascii", "backslashreplace").decode()[:100]))
+        for m in _HIDDEN_COMMENT.finditer(text):
+            n = text.count("\n", 0, m.start()) + 1
+            out.append(("warn", "hidden-comment-instruction", path, n, " ".join(m.group().split())[:120]))
     for n, line in enumerate(text.splitlines(), 1):
         line = line[:20000]
         for sev, rule, rx in SKILL_RULES:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 (2026-12-12)
+- New `sw.py skills` warn rules for instruction files (.md, .txt): `hidden-unicode` (zero-width, bidi override, word-joiner and Unicode tag characters; a leading BOM and an emoji joiner after a symbol are allowed) and `hidden-comment-instruction` (an HTML comment with override or hide-from-user wording). Why: book harvest, Priyam Awasthy and Amit Sharma, Hacking AI, ch. 3 (instruction files are executable content for an agent). Held-out: 4 hidden shapes in tests, 0 before, 4 after; ordinary markdown with a BOM, a TODO comment and accented text stays clean. Real corpus (51,026 installed skill files): 13 hits on the first rule set, all emoji joiners or deliberate fixtures; after the emoji exemption, 4, all in everwrite's hidden-text test fixture. 3 tests (32).
+- Not built yet: an MCP server check (unpinned `npx -y`/`uvx` packages, literal tokens in config) and a Rule of Two line in `agentperms` (web fetch plus shell without an ask gate); recorded in RESEARCH as next steps.
+
 ## 0.4.0 (2026-12-04)
 - New: `sw.py changed [PATH] [--staged] [--json]` scans only what is not committed yet (tracked files changed against HEAD plus untracked files not ignored, or the staged blobs with `--staged`) with the built-in rules, masked, exit 1 on findings. Why: `sw.py repo` reads history only, so a key written into a file this session is invisible to it until it is committed; reproduced on a fake repo (uncommitted token: repo 0 findings, changed 1). Meant for the end of an agent session or a pre-commit hook. Technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT), written fresh.
 
