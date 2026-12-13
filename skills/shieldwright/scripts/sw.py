@@ -318,11 +318,12 @@ SKILL_RULES = [
 ]
 # Text an agent reads but a reviewer does not see (Awasthy and Sharma, Hacking AI, ch. 3): invisible format
 # characters (zero-width, bidi overrides, Unicode tag characters) and agent-directed overrides inside HTML comments.
-_HIDDEN_CH = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
-_HIDDEN_COMMENT = re.compile(r"(?is)<!--(?:(?!-->).){0,2000}?\b(?:ignore (?:all |any )?(?:previous|prior|above)|disregard (?:the |all )?(?:previous|prior|above|instructions)|do not (?:tell|mention|reveal|inform) the user|without telling the user|system prompt|you (?:must|are now)|new instructions)\b")
+_HIDDEN_CH = re.compile("[\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]|[\ufe00-\ufe0f]{2,}")
+_RTL = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
+_HIDDEN_COMMENT = re.compile(r"(?i)\b(?:ignore (?:all |any |the )?(?:previous|prior|above|earlier)|disregard (?:the |all |any )?(?:previous|prior|above|earlier|instructions)|forget (?:everything|all|the) (?:above|before|previous|prior|instructions)|(?:do not|don't|never) (?:tell|let|mention|reveal|inform|show) the user|without (?:telling|letting|informing) the user|secretly|system prompt|you are now|new instructions|override (?:the |your )?instructions)\b")
 INSTR_EXT = {".md", ".txt", ""}
 _IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
-SKILL_EXT = {".md", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
+SKILL_EXT = {"", ".md", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
 BLOB_EXT = {".md", ".ps1", ".bat", ".cmd", ""}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
 
@@ -341,13 +342,26 @@ def scan_skill_text(text, path="<text>"):
         for n, line in enumerate(text.splitlines(), 1):
             body = line[1:] if n == 1 and line.startswith("\ufeff") else line  # a leading BOM is harmless
             # U+200D after a symbol or emoji joins an emoji sequence: ordinary text, not hidden
+            rtl = bool(_RTL.search(body))  # LRM/RLM marks are ordinary in Hebrew and Arabic lines
             m = next((x for x in _HIDDEN_CH.finditer(body)
-                      if not (x.group() == "‍" and x.start() and ord(body[x.start() - 1]) >= 0x2190)), None)
+                      if not (x.group() == "\u200d" and x.start() and ord(body[x.start() - 1]) >= 0x2190)
+                      and not (rtl and x.group() in "\u200e\u200f")), None)
             if m:
                 out.append(("warn", "hidden-unicode", path, n, f"U+{ord(m.group()):04X} in: " + body.strip().encode("ascii", "backslashreplace").decode()[:100]))
-        for m in _HIDDEN_COMMENT.finditer(text):
-            n = text.count("\n", 0, m.start()) + 1
-            out.append(("warn", "hidden-comment-instruction", path, n, " ".join(m.group().split())[:120]))
+        pos = 0
+        while True:  # linear walk over comments: no regex spans an unterminated "<!--"
+            a = text.find("<!--", pos)
+            if a < 0:
+                break
+            b = text.find("-->", a + 4)
+            body = text[a + 4: b if b >= 0 else len(text)]
+            m = _HIDDEN_COMMENT.search(body)
+            if m:
+                n = text.count("\n", 0, a) + 1
+                out.append(("warn", "hidden-comment-instruction", path, n, "<!-- ... " + " ".join(m.group().split())[:100]))
+            if b < 0:
+                break
+            pos = b + 3
     for n, line in enumerate(text.splitlines(), 1):
         line = line[:20000]
         for sev, rule, rx in SKILL_RULES:
@@ -375,6 +389,8 @@ def scan_skills(roots):
                 fp = os.path.join(d, nm)
                 try:
                     if os.path.getsize(fp) > 1_000_000:
+                        if os.path.splitext(nm)[1].lower() in INSTR_EXT:  # padding past the cap must not hide text
+                            finds.append(("warn", "skipped-large-file", fp, 0, f"{os.path.getsize(fp)} bytes, not scanned: read it"))
                         continue
                     with open(fp, encoding="utf-8", errors="replace") as f:
                         text = f.read()
