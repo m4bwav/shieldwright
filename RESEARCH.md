@@ -59,3 +59,9 @@ Refresh log for the evergreen unit. First pass: [ai-docs/research/2026-11-21-res
 - Built in 0.5.0: hidden text in instruction files (ch. 3).
 - Next: `sw.py mcp` or an `agentperms` extension warning on MCP servers launched from unpinned packages (`npx -y pkg` or `uvx pkg` with no version), launch commands fetching from a non-registry URL, and literal credentials under key/token/secret names (report length only) (ch. 3).
 - Next: Rule of Two in `agentperms`: HIGH when web fetch or browsing and Bash or network tools are all allowed with no ask gate; warn on external URLs or override wording in memory files (ch. 3).
+
+## R-20261215-1 2026-12-15 open-grokbot (ishandutta2007, MIT): adopt-partly
+- A self-hosted multi-agent chat stack (FastAPI, Postgres, Redis, a Docker sandbox per bot). Its compose file mounts the host's Docker socket into the backend, which also runs the LLM-driven Playwright browser outside the sandbox. Anything that steers that service can start a host-mounted container: root on the machine.
+- `sw.py skills` printed nothing on it. Added two warn rules: `docker-socket-mount` (Docker or Podman socket bind mounts in compose, `-v` and `--mount` forms, the Windows `docker_engine` pipe; a `:ro` mount still exposes the API) and `privileged-container` (`privileged: true`, `--privileged`). Source: OWASP Docker Security Cheat Sheet, rule 1.
+- Measured: the source repo, 0 to 1 warn line. Held out, docker/awesome-compose (39 compose files) plus OpenHands and watchtower docs: socket mounts flagged 0 of 3 before, 3 of 3 after; clean files flagged 0 of 39.
+- Warn, not HIGH: Portainer, Traefik and watchtower need the socket by design. The point is that the user knows what they are trusting.

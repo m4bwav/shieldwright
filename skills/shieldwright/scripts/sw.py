@@ -315,7 +315,13 @@ SKILL_RULES = [
     ("high", "secret-exfil", re.compile(r"(?i)(?:curl|wget|Invoke-WebRequest|iwr|requests\.post)[^\n]{0,160}(?:\.env\b|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|login\.keychain)")),
     ("warn", "fetch-and-run", re.compile(r"(?i)(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|]{0,200}\|\s*iex\b")),
     ("warn", "long-base64-blob", re.compile(r"[A-Za-z0-9+/]{240,}={0,2}")),
+    # A container given the Docker (or Podman) socket, or run privileged, can start a host-mounted container and
+    # take over the machine; a ":ro" socket mount still exposes the full API (OWASP Docker Security Cheat Sheet, rule 1).
+    # harvestwright: ishandutta2007-open-grokbot https://github.com/ishandutta2007/open-grokbot tier - 2026-12-15
+    ("warn", "docker-socket-mount", re.compile(r"(?i)(?:docker|podman)\.sock\s*:|\b(?:source|src)\s*[=:]\s*[\"']?[^\s\"',]*(?:docker|podman)\.sock|pipe[\\/]docker_engine\s*:")),
+    ("warn", "privileged-container", re.compile(r"(?i)^\s*-?\s*[\"']?privileged[\"']?\s*:\s*[\"']?true\b|--privileged\b(?!\s*=\s*false)")),
 ]
+CONTAINER_RULES = ("docker-socket-mount", "privileged-container")
 # Text an agent reads but a reviewer does not see (Awasthy and Sharma, Hacking AI, ch. 3): invisible format
 # characters (zero-width, bidi overrides, Unicode tag characters) and agent-directed overrides inside HTML comments.
 _HIDDEN_CH = re.compile("[\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]|[\ufe00-\ufe0f]{2,}")
@@ -512,8 +518,11 @@ def main(argv=None):
                 print(f"  {'HIGH' if sev == 'high' else 'warn'} {rule:22} {fp}:{n}  {snip}")
             if high:
                 print("HIGH lines: read the file before running anything from it; remove the skill if you cannot explain the line.")
-            elif finds:
+            elif any(f[1] not in CONTAINER_RULES for f in finds):
                 print("warn lines: fetch-and-run from a tool's own install site is common; check the host.")
+            if any(f[1] in CONTAINER_RULES for f in finds):
+                print("docker-socket-mount, privileged-container: that container can take over this machine. "
+                      "Run it only if you trust everything inside it, or in a VM.")
         return 1 if high else 0
 
     if args.cmd == "device":

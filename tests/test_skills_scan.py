@@ -82,5 +82,43 @@ class SkillScan(unittest.TestCase):
             self.assertEqual(sw.main(["skills", d]), 1)
 
 
+# A self-hosted agent stack that hands its container the Docker socket (harvest ishandutta2007-open-grokbot).
+CONTAINER_BAD = {
+    "compose": ("    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n", "compose.yml"),
+    "read-only": ("      - /var/run/docker.sock:/var/run/docker.sock:ro\n", "compose.yml"),
+    "long-syntax": ("      - type: bind\n        source: /var/run/docker.sock\n        target: /var/run/docker.sock\n", "compose.yml"),
+    "cli": ("docker run -d -v /var/run/docker.sock:/var/run/docker.sock agent\n", "install.sh"),
+    "mount-flag": ("docker run --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock agent\n", "install.sh"),
+    "podman": ("podman run -v /run/podman/podman.sock:/run/podman/podman.sock agent\n", "install.sh"),
+    "windows-pipe": ("      - //./pipe/docker_engine://./pipe/docker_engine\n", "compose.yml"),
+    "privileged": ("    privileged: true\n", "compose.yml"),
+    "privileged-cli": ("docker run --privileged agent\n", "README.md"),
+}
+CONTAINER_OK = (
+    ("DOCKER_HOST=unix:///var/run/docker.sock\n", "env.sh"),
+    ("    privileged: false\n", "compose.yml"),
+    ("docker run --privileged=false agent\n", "install.sh"),
+    ("      - ./data:/data\n      - /var/run/postgresql:/var/run/postgresql\n", "compose.yml"),
+)
+
+
+class ContainerRules(unittest.TestCase):
+    def test_each_host_root_shape_warns(self):
+        for name, (text, path) in CONTAINER_BAD.items():
+            finds = [f for f in sw.scan_skill_text(text, path) if f[1] in sw.CONTAINER_RULES]
+            self.assertTrue(finds, name)
+            self.assertEqual({f[0] for f in finds}, {"warn"}, name)
+
+    def test_ordinary_container_config_is_clean(self):
+        for text, path in CONTAINER_OK:
+            self.assertEqual([f for f in sw.scan_skill_text(text, path) if f[1] in sw.CONTAINER_RULES], [], text)
+
+    def test_warn_only_exits_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "compose.yml"), "w", encoding="utf-8") as f:
+                f.write(CONTAINER_BAD["compose"][0])
+            self.assertEqual(sw.main(["skills", d]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
