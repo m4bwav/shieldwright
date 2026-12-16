@@ -21,7 +21,7 @@ Keep one person's code, accounts, machines and family safe, and walk them throug
 
 | Ask | Do | Reference |
 |---|---|---|
-| leaked key, secret in a commit, scan my repo | `SW repo PATH`, then rotate and scrub | [repo-leak](references/repo-leak.md) |
+| leaked key, secret in a commit, scan my repo | `SW repo PATH`, then rotate and scrub. A `client-env-secret` line names a credential behind a front-end public prefix (`VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` and the like): the build ships it to every visitor, so it needs a server, not a scrub | [repo-leak](references/repo-leak.md) |
 | audit my repos' security settings | `SW gh OWNER/REPO` or `SW gh OWNER` | [repo-leak](references/repo-leak.md) |
 | accounts, passwords, 2FA, password manager | checklist; per-account answers on an askwright page | [accounts](references/accounts.md) |
 | is my PC secure | `SW device` | [device](references/device.md) |

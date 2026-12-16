@@ -34,7 +34,7 @@ Standard library only, read-only. Exit 1 means findings (for `gh`: vulnerability
 
 | Command | Does |
 |---|---|
-| `sw.py repo PATH` | secret scan of the whole history, masked output |
+| `sw.py repo PATH` | secret scan of the whole history, masked output; also workflow checks and credentials named behind a front-end public prefix (`VITE_`, `NEXT_PUBLIC_`) |
 | `sw.py changed [PATH]` | secret scan of uncommitted and untracked files only (end of session, pre-commit) |
 | `sw.py gh OWNER/REPO` or `OWNER` | secret scanning, push protection, Dependabot, branch rules, Actions permissions |
 | `sw.py device` | Windows: Defender, firewall, BitLocker, updates and more |
