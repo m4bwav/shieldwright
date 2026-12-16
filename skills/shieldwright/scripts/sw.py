@@ -2,6 +2,7 @@
 """shieldwright sw.py - defensive, read-only checks. Never prints a secret in full.
 
   sw.py repo PATH [--json]          secret scan of a git repo's history (gitleaks if installed, else built-in regex)
+                                    plus workflow checks and credentials named behind a client-side env prefix
   sw.py changed [PATH] [--staged] [--json] scan only uncommitted changes (tracked diff vs HEAD plus untracked files)
   sw.py gh OWNER/REPO|OWNER [--json] GitHub security settings audit via `gh api`
   sw.py device [--json]             Windows checks without admin (Defender, firewall, updates, encryption, UAC, SMB1, RDP)
@@ -12,6 +13,8 @@
 
 `changed`: technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT), harvest ac-secrets-scanner,
 https://github.com/github/awesome-copilot/tree/main/hooks/secrets-scanner (written fresh).
+`repo` client-env-secret: harvestwright: ishandutta2007-star-history-user
+https://github.com/ishandutta2007/star-history-user tier - 2026-12-16 (written fresh).
 """
 import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
@@ -193,6 +196,81 @@ def local_workflows(path):
         return {}
     return {f: open(os.path.join(d, f), encoding="utf-8", errors="replace").read()
             for f in os.listdir(d) if f.endswith((".yml", ".yaml"))}
+
+
+# --- credentials behind a client-side env prefix -------------------------------
+# harvestwright: ishandutta2007-star-history-user https://github.com/ishandutta2007/star-history-user tier - 2026-12-16
+# A front-end build copies every variable with its framework's public prefix into the JavaScript that visitors
+# download, so a credential under such a name is published with the site even when no commit ever held it. The
+# history scan cannot see that; the variable's name can. Names only: no value is read or printed.
+CLIENT_PREFIXES = {"VITE": "Vite", "NEXT_PUBLIC": "Next.js", "REACT_APP": "Create React App", "VUE_APP": "Vue CLI",
+                   "NUXT_PUBLIC": "Nuxt", "EXPO_PUBLIC": "Expo", "GATSBY": "Gatsby"}
+_CLIENT_ENV = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(CLIENT_PREFIXES) + r")_([A-Z0-9_]*[A-Z0-9])")
+_CRED_HARD = {"SECRET", "PASSWORD", "PASSWD"}
+_CRED_HARD_PAIRS = {("PRIVATE", "KEY"), ("SERVICE", "ROLE")}
+_CRED_SOFT = {"TOKEN", "PAT", "APIKEY", "CREDENTIAL", "CREDENTIALS"}
+_CRED_SOFT_PAIRS = {("API", "KEY"), ("ACCESS", "KEY"), ("AUTH", "KEY")}
+# Keys their vendors document as safe in a browser. They excuse the soft words only, and not beside ADMIN.
+_PUBLIC_BY_DESIGN = {"ANON", "PUBLISHABLE", "PUBLIC", "SITE", "SITEKEY", "FIREBASE", "MAPBOX", "MAPS", "MAP", "POSTHOG",
+                     "SENTRY", "RECAPTCHA", "HCAPTCHA", "TURNSTILE", "CAPTCHA", "ANALYTICS", "GA", "GTM", "SEGMENT",
+                     "MIXPANEL", "SEARCH", "VAPID"}
+# A name that ends in one of these describes a credential (its header, lifetime, storage slot), it does not hold one.
+_DESCRIPTOR_TAIL = {"ADDRESS", "SYMBOL", "NAME", "DECIMALS", "URL", "URI", "ENDPOINT", "HEADER", "EXPIRY", "EXPIRES",
+                    "EXPIRATION", "TTL", "COOKIE", "LIST", "ID", "PATH", "LENGTH", "PREFIX", "SUFFIX", "ENABLED", "DAYS",
+                    "HOURS", "MINUTES", "SECONDS", "MS", "LIMIT", "COUNT", "TYPE", "DOMAIN", "STORAGE", "REGEX", "PATTERN"}
+CLIENT_ENV_EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".astro",
+                  ".yml", ".yaml", ".toml", ".sh"}
+
+
+def client_env_credential(rest):
+    """rest: the name after the public prefix (GITHUB_TOKEN). True when it reads as a credential with no public form."""
+    w = [x for x in rest.split("_") if x]
+    if not w or w[-1] in _DESCRIPTOR_TAIL:
+        return False
+    pairs = set(zip(w, w[1:]))
+    if _CRED_HARD & set(w) or _CRED_HARD_PAIRS & pairs:
+        return True
+    if not (_CRED_SOFT & set(w) or _CRED_SOFT_PAIRS & pairs):
+        return False
+    if len(w) > 1 and w[-1] == "KEY" and w[-2] == "TOKEN":
+        return False  # AUTH_TOKEN_KEY: the storage slot's name
+    if any(x.startswith("CHAIN") for x in w):
+        return False  # CHAIN1_TOKEN: a coin, not a credential
+    return "ADMIN" in w or not (_PUBLIC_BY_DESIGN & set(w))
+
+
+def _client_env_file(rel):
+    base = os.path.basename(rel).lower()
+    return (os.path.splitext(base)[1] in CLIENT_ENV_EXT or base.startswith((".env", "env.", "dockerfile"))
+            or ".env." in base)
+
+
+def client_env_text(text, rel="<text>"):
+    """Findings for one file's text: one per variable name, at its first line."""
+    out, seen = [], set()
+    for n, line in enumerate(text.splitlines(), 1):
+        for m in _CLIENT_ENV.finditer(line):
+            name = m.group(0)
+            if name not in seen and client_env_credential(m.group(2)):
+                seen.add(name)
+                out.append({"rule": "client-env-secret", "file": f"{rel}:{n}", "match": name,
+                            "framework": CLIENT_PREFIXES[m.group(1)]})
+    return out
+
+
+def client_env_findings(path):
+    """Tracked source, env and workflow files as they are on disk. One finding per name; `places` counts its files."""
+    r = subprocess.run(["git", "-C", path, "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    byname = {}
+    for rel in sorted(f for f in r.stdout.split("\0") if f and _client_env_file(f)):
+        try:
+            with open(os.path.join(path, rel), encoding="utf-8", errors="replace") as fh:
+                text = fh.read(1_000_000)
+        except OSError:
+            continue  # deleted, or outside a sparse checkout
+        for f in client_env_text(text, rel):
+            byname.setdefault(f["match"], dict(f, places=0))["places"] += 1
+    return [byname[k] for k in sorted(byname)]
 
 
 # --- device ------------------------------------------------------------------
@@ -566,12 +644,19 @@ def main(argv=None):
     if args.cmd == "repo":
         engine, finds = scan_repo(args.path)
         finds += [dict(f, rule="workflow:" + f["issue"]) for f in workflow_findings(local_workflows(args.path))]
+        client = client_env_findings(args.path)
+        finds += client
         if args.json:
             print(json.dumps({"engine": engine, "findings": finds}, indent=1))
         else:
             print(f"engine: {engine}  findings: {len(finds)}")
             for f in finds:
-                print(f"  {f['rule']:22} {f.get('commit') or '':12} {f.get('file') or ''} {f.get('match') or f.get('uses') or ''}")
+                more = f"  ({f['framework']}; {f['places']} file{'s' if f['places'] != 1 else ''})" if f.get("places") else ""
+                print(f"  {f['rule']:22} {f.get('commit') or '':12} {f.get('file') or ''} {f.get('match') or f.get('uses') or ''}{more}")
+            if client:
+                print("client-env-secret: the build copies that variable into JavaScript every visitor downloads. Keep the "
+                      "credential on a server, or drop it; rotate it if a build was ever published. A key its vendor "
+                      "documents as public is fine.")
             if engine == "builtin":
                 print("note: built-in rules are a floor; install gitleaks (winget install gitleaks) for full coverage")
         return 1 if finds else 0

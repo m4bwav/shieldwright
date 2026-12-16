@@ -1,4 +1,4 @@
-import os, subprocess, sys, tempfile, unittest
+import contextlib, io, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "shieldwright", "scripts"))
 import sw  # noqa: E402
@@ -105,6 +105,71 @@ class Gh(unittest.TestCase):
         t = f"permissions: write-all\non: pull_request_target\njobs:\n x:\n  steps:\n   - uses: actions/checkout@v4\n   - uses: o/a@{sha}\n   - uses: ./local\n"
         issues = sorted(x["issue"] for x in sw.workflow_findings({"ci.yml": t}))
         self.assertEqual(issues, ["pull_request_target", "unpinned-action", "write-all-permissions"])
+
+
+class ClientEnv(unittest.TestCase):
+    """A credential behind a front-end public prefix is shipped to every visitor (Vite, Next.js docs)."""
+
+    def test_names(self):
+        flag = ("GITHUB_TOKEN", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "DB_PASSWORD",
+                "WALLET_PRIVATE_KEY", "CLIENT_SECRET", "ALGOLIA_ADMIN_API_KEY", "AWS_ACCESS_KEY", "GH_PAT", "APIKEY")
+        clean = ("API_URL", "CLIENT_ID", "SUPABASE_ANON_KEY", "STRIPE_PUBLISHABLE_KEY", "FIREBASE_API_KEY",
+                 "MAPBOX_ACCESS_TOKEN", "GOOGLE_MAPS_API_KEY", "RECAPTCHA_SITE_KEY", "ALGOLIA_SEARCH_API_KEY",
+                 "PASSWORDLESS", "SECRETARY_NAME", "PRIVATE_KEYBOARD", "MAX_TOKENS", "TOKEN_EXPIRY_DAYS", "AUTH_TOKEN_KEY",
+                 "TOKEN_ADDRESS", "CHAIN1_TOKEN", "PASSWORD_MIN_LENGTH", "OIDC_TOKEN_ENDPOINT", "SUPABASE_KEY", "")
+        for n in flag:
+            self.assertTrue(sw.client_env_credential(n), n)
+        for n in clean:
+            self.assertFalse(sw.client_env_credential(n), n)
+
+    def test_text_one_finding_per_name_with_line(self):
+        js = "const a = 1;\nconst t = import.meta.env.VITE_GITHUB_TOKEN;\nfetch(u, {h: import.meta.env.VITE_GITHUB_TOKEN});\n" \
+             "const k = process.env.NEXT_PUBLIC_OPENAI_API_KEY, u = process.env.NEXT_PUBLIC_API_URL;\n"
+        f = sw.client_env_text(js, "src/a.js")
+        self.assertEqual([(x["match"], x["file"], x["framework"]) for x in f],
+                         [("VITE_GITHUB_TOKEN", "src/a.js:2", "Vite"), ("NEXT_PUBLIC_OPENAI_API_KEY", "src/a.js:4", "Next.js")])
+        # a server-side name, a lookalike prefix and a lower-case word are not public-prefix variables
+        self.assertEqual(sw.client_env_text("GITHUB_TOKEN: x\nMY_VITE_API_TOKEN: y\nvite_api_token = 1\nINVITE_TOKEN=1\n"), [])
+
+    def test_repo_scan_tracked_files_names_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, check=True)
+            run("init", "-q"); run("config", "user.email", "t@t"); run("config", "user.name", "t")
+            os.makedirs(os.path.join(d, "src")); os.makedirs(os.path.join(d, ".github", "workflows"))
+
+            def put(rel, text):
+                with open(os.path.join(d, rel), "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(text)
+            put("src/token.js", "export const T = import.meta.env.VITE_GITHUB_TOKEN;\n")
+            put(".github/workflows/deploy.yml", "jobs:\n b:\n  steps:\n   - run: npm run build\n     env:\n"
+                "      VITE_GITHUB_TOKEN: ${{ vars.VITE_GITHUB_TOKEN }}\n      VITE_API_URL: https://example.invalid\n")
+            put(".env.example", f"VITE_GITHUB_TOKEN={FAKE_GH}\nVITE_SUPABASE_ANON_KEY=x\n")
+            put("README.md", "Set VITE_STRIPE_SECRET_KEY in .env\n")  # prose is not scanned
+            run("add", "."); run("commit", "-qm", "a")
+            put("untracked.js", "import.meta.env.VITE_DB_PASSWORD\n")  # not tracked, not scanned
+            f = sw.client_env_findings(d)
+            self.assertEqual([(x["match"], x["places"], x["file"]) for x in f],
+                             [("VITE_GITHUB_TOKEN", 3, ".env.example:1")])
+            self.assertNotIn(FAKE_GH, repr(f))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(sw.main(["repo", d]), 1)
+            printed = out.getvalue()
+            self.assertIn("client-env-secret", printed); self.assertIn("VITE_GITHUB_TOKEN", printed)
+            self.assertNotIn(FAKE_GH, printed)
+
+    def test_clean_repo_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, check=True)
+            run("init", "-q"); run("config", "user.email", "t@t"); run("config", "user.name", "t")
+            for rel, text in (("a.ts", "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY; process.env.OPENAI_API_KEY;\n"),
+                              ("gone.ts", "process.env.NEXT_PUBLIC_CLIENT_SECRET\n")):
+                with open(os.path.join(d, rel), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            run("add", "."); run("commit", "-qm", "a")
+            os.remove(os.path.join(d, "gone.ts"))  # tracked but not on disk, as in a sparse checkout
+            self.assertEqual(sw.client_env_findings(d), [])
+        self.assertEqual(sw.client_env_findings(os.path.join(os.path.dirname(__file__), "..")), [])  # this repo itself
 
 
 if __name__ == "__main__":
