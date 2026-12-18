@@ -73,3 +73,10 @@ Refresh log for the evergreen unit. First pass: [ai-docs/research/2026-11-21-res
 - So it is a prompt to check, not proof: the output line says a vendor-public key is fine. Prior art: Datadog's static analysis rule `javascript-browser-security/public-env-secret` (Vite and Create React App names; read through a summarizer). A public code search found 356 example env files naming an OpenAI key behind `NEXT_PUBLIC_` (2026-12-16).
 - Next: split the sure words (secret, password, private key) from the check-the-vendor words (token, API key) into two severities; SvelteKit and Astro `PUBLIC_` once a framework config file is detected.
 - Next: a pass with the token rules over a build output folder (`dist`, `.next`, `build`). Such a folder is ignored, so `repo` and `changed` both skip it: a self-made repo with a fake token in an ignored `dist/app.js` gave 0 findings from each. That pass would catch the leak this rule only predicts.
+
+### R-20261218-1 · 2026-12-18 · HelpBench: Assessing the Ability of LLMs to Provide Privacy, Safety, and Security Advice
+- Summary: On 450 real user questions (account recovery, 2FA choices, suspected scams, abuser tracking) scored with per-question rubrics, 18 LLMs averaged 82% but one in ten answers scored under 65%, including harmful advice. For shieldwright: check model security advice against vendor primary docs for account-recovery and stalkerware questions, where wrong answers do real harm; HelpBench is a ready eval set.
+- Track: subject
+- Sources: https://arxiv.org/abs/2606.24819
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
