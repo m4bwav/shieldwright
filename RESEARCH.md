@@ -80,3 +80,17 @@ Refresh log for the evergreen unit. First pass: [ai-docs/research/2026-11-21-res
 - Sources: https://arxiv.org/abs/2606.24819
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
+
+### R-20261219-1 · 2026-12-19 · A data-driven analysis of infostealer malware victims
+- Summary: Privacy-preserving dataset of 170k infostealer victim logs: what is stolen (credentials, sessions, keys) and who is hit. For shieldwright: session cookies and saved browser passwords are the main loss; advise session revocation after infection.
+- Track: subject
+- Sources: https://doi.org/10.1016/j.cose.2026.105176
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
+
+### R-20261219-2 · 2026-12-19 · "Am I Just Dumb?": Applicability, Action and Verification in Consumer IoT Security Advice
+- Summary: 168 sessions: generic advice to update IoT devices and change default passwords often did not apply and could not be verified. For shieldwright: give device-specific steps with a way to verify.
+- Track: subject
+- Sources: https://arxiv.org/abs/2608.25225
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
