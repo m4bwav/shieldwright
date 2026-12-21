@@ -553,6 +553,37 @@ def agentperms_report(files):
     return report
 
 
+OPTOUT_DAYS = 182  # re-search people-search sites every six months (Bazzell, Extreme Privacy, ch. 16)
+
+
+def optout(path, add=None, status="pending", today=None):
+    """People-search removal ledger, a CSV the user keeps (site,status,date). --add records today; otherwise returns
+    the rows due for a re-search: checked over six months ago, or not yet removed after a week."""
+    import csv, datetime
+    today = today or datetime.date.today()
+    rows = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                rows[r["site"].strip().lower()] = r
+    if add:
+        rows[add.strip().lower()] = {"site": add.strip(), "status": status, "date": today.isoformat()}
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["site", "status", "date"], lineterminator="\n")
+            w.writeheader()
+            w.writerows(sorted(rows.values(), key=lambda r: r["site"].lower()))
+        return []
+    due = []
+    for r in rows.values():
+        try:
+            age = (today - datetime.date.fromisoformat(r["date"])).days
+        except (ValueError, KeyError, TypeError):
+            age = OPTOUT_DAYS
+        if age >= OPTOUT_DAYS or (r.get("status") != "removed" and age >= 7):
+            due.append((r["site"], r.get("status", ""), r.get("date", ""), age))
+    return sorted(due)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="sw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -566,7 +597,19 @@ def main(argv=None):
     ic = sub.add_parser("incident"); ic.add_argument("name", nargs="?")
     sk = sub.add_parser("skills"); sk.add_argument("paths", nargs="*"); sk.add_argument("--json", action="store_true")
     ap = sub.add_parser("agentperms"); ap.add_argument("files", nargs="*"); ap.add_argument("--json", action="store_true")
+    oo = sub.add_parser("optout"); oo.add_argument("file"); oo.add_argument("--add")
+    oo.add_argument("--status", default="pending", choices=("removed", "pending", "escalated"))
     args = p.parse_args(argv)
+
+    if args.cmd == "optout":
+        due = optout(args.file, args.add, args.status)
+        if args.add:
+            print(f"recorded {args.add}: {args.status}")
+            return 0
+        for site, st, d, age in due:
+            print(f"  due {site:30} {st:9} last {d} ({age} days)")
+        print(f"{len(due)} site(s) due for a re-search" if due else "nothing due")
+        return 1 if due else 0
 
     if args.cmd == "agentperms":
         report = agentperms_report(args.files or default_settings_files())

@@ -4,7 +4,7 @@ Rules for any AI agent working in this repository. `CLAUDE.md` imports this file
 
 ## What this is
 
-shieldwright: one hub skill, `skills/shieldwright/`, with `scripts/sw.py` (standard library only: repo, gh, device, pwned, incident) and five references. `evals/` holds the skill eval suite, `ai-docs/` the notes, plans and handoff (start with `ai-docs/HANDOFF.md`).
+shieldwright: one hub skill, `skills/shieldwright/`, with `scripts/sw.py` (standard library only: repo, gh, device, pwned, incident, optout) and six references. `evals/` holds the skill eval suite, `ai-docs/` the notes, plans and handoff (start with `ai-docs/HANDOFF.md`).
 
 ## Rules
 
