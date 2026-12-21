@@ -205,3 +205,23 @@ class Incident(unittest.TestCase):
         self.assertEqual(sw.main(["incident"]), 0)
         self.assertEqual(sw.main(["incident", "nope"]), 2)
         self.assertEqual(sw.main(["incident", "token-in-commit"]), 0)
+
+
+class Optout(unittest.TestCase):
+    def test_ledger_due_rules(self):
+        import datetime
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "optout.csv")
+            day = datetime.date(2026, 1, 1)
+            sw.optout(f, "BigSite", "removed", day)
+            sw.optout(f, "SmallSite", "pending", day)
+            self.assertEqual(sw.optout(f, today=day + datetime.timedelta(days=3)), [])
+            due = sw.optout(f, today=day + datetime.timedelta(days=8))
+            self.assertEqual([r[0] for r in due], ["SmallSite"])  # pending past a week
+            due = sw.optout(f, today=day + datetime.timedelta(days=183))
+            self.assertEqual([r[0] for r in due], ["BigSite", "SmallSite"])  # six-month re-search
+            sw.optout(f, "bigsite", "removed", day + datetime.timedelta(days=183))  # same site, any case
+            with open(f, encoding="utf-8") as h:
+                self.assertEqual(h.read().lower().count("bigsite"), 1)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(sw.main(["optout", os.path.join(d, "none.csv")]), 0)

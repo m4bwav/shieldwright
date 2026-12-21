@@ -1,6 +1,6 @@
 ---
 name: shieldwright
-description: "Defensive security for one person and their family: secrets leaked in a git repo (find, rotate, scrub history), GitHub repo security settings, account and 2FA hygiene, Windows device checks, breached-password check, and 'I think I got hacked' playbooks. installed agent skills checked for malware (ClawHub-style fake prerequisites). sw.py repo, changed, gh, device, pwned, incident, skills, agentperms (read-only). Use on 'did I leak a key', 'I committed my API key', 'audit my repos' security', 'is my PC secure', 'was my password breached', 'I clicked a phishing link', 'my account got hacked', 'lost my phone', 'set up 2FA for the family', 'is this skill safe', 'scan my installed skills'. Defensive only: no attack tooling, scanning others' systems or cracking. Not for dependency bumps (everkeep) or Windows shell quirks (quirkwright)."
+description: "Defensive security for one person and their family: secrets leaked in a git repo (find, rotate, scrub history), GitHub repo security settings, account and 2FA hygiene, Windows device checks, breached-password check, and 'I think I got hacked' playbooks. installed agent skills checked for malware (ClawHub-style fake prerequisites). people-search removal and credit freezes. sw.py repo, changed, gh, device, pwned, incident, skills, agentperms (read-only), optout. Use on 'did I leak a key', 'I committed my API key', 'audit my repos' security', 'is my PC secure', 'was my password breached', 'I clicked a phishing link', 'my account got hacked', 'lost my phone', 'set up 2FA for the family', 'is this skill safe', 'scan my installed skills', 'remove me from people-search sites', 'freeze my credit'. Defensive only: no attack tooling, scanning others' systems or cracking. Not for dependency bumps (everkeep) or Windows shell quirks (quirkwright)."
 ---
 
 # Shieldwright
@@ -30,6 +30,7 @@ Keep one person's code, accounts, machines and family safe, and walk them throug
 | are my agent's permissions too wide | `SW agentperms [FILE...]` (read-only; default ~/.claude/settings.json): HIGH for a blanket Bash allow, no deny for .env, .ssh or key files, bypassPermissions; warn for no network allowlist or no PreToolUse hook. Prints deny rules to paste; the user applies them, never the agent | [device](references/device.md) |
 | clicked a link, hacked account, lost phone, ransom note, sextortion email, token in a commit | `SW incident NAME`, then walk it step by step | [incidents](references/incidents.md) |
 | kids' accounts, family devices | short checklist | [family](references/family.md) |
+| remove me from people-search sites, doxxed, stalker found my address, freeze my credit | scope question, compartment audit (askwright page past three answers), removal steps, reports then freezes; `SW optout FILE [--add SITE --status S]` (S is removed, pending or escalated) keeps the removal ledger and lists sites due for a re-search (exit 1). Mostly US-only | [privacy](references/privacy.md) |
 
 In an incident, act first and explain after: give step 1 at once, then the rest in order. Ask what has already been done before repeating it.
 

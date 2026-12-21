@@ -14,4 +14,4 @@
 
 The BitLockerProtection value map (1 on, 2 off, 3 encrypting, 0 not available) comes from community sources, not Microsoft docs; the value 0 was seen on a Home box without Device encryption.
 
-Not covered by sw.py (ask or guide): router admin password and firmware, Wi-Fi WPA2/WPA3, a backup that is offline or versioned, macOS (FileVault, Firewall, automatic updates in System Settings), phones (OS updates, screen lock, Find My).
+Not covered by sw.py (ask or guide): router admin password and firmware, Wi-Fi WPA2/WPA3, a backup that is offline or versioned, macOS (FileVault, Firewall, automatic updates in System Settings), phones (OS updates, screen lock, Find My, and no camera or microphone permission for social and shopping apps; Bazzell, *Extreme Privacy*, ch. 5).
