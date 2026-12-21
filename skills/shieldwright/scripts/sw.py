@@ -384,6 +384,21 @@ INCIDENTS = {
 # quarantine removal, password-protected archives, reverse shells, .env/ssh exfil to webhooks.
 _PASTE = r"(?:glot\.io|pastebin\.com|rentry\.(?:co|org)|paste\.ee|hastebin|ghostbin|webhook\.site|requestbin|pipedream\.net|ngrok(?:-free)?\.(?:io|app)|transfer\.sh|discord(?:app)?\.com/api/webhooks)"
 _PRIV_IP = re.compile(r"^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0)")
+# Fetch-and-run: a download piped into a shell, and the same run with the download wrapped inside it, as many
+# published installers write it: sh -c "$(curl URL)", eval "$(wget -qO- URL)", bash <(curl URL), source <(curl URL),
+# iex (irm URL), iex ((New-Object Net.WebClient).DownloadString(URL)), [scriptblock]::Create((irm URL)).
+# A substitution that only captures a value (VER="$(curl URL)") or runs a local command (eval "$(brew shellenv)")
+# stays quiet. harvestwright: ishandutta2007-speedupmac https://github.com/ishandutta2007/speedupmac tier - 2026-12-21
+_PS_FETCH = r"(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|New-Object\s+(?:System\.)?Net\.WebClient)\b"
+_FETCH_RUN = "|".join((
+    r"(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
+    r"(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|\.DownloadString\()[^\n|]{0,200}\|\s*(?:iex|Invoke-Expression)\b",
+    r"\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
+    r"\beval\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
+    r"(?:\b(?:ba|z|da|k)?sh|\bsource|(?<![\w.])\.)\s+<\(\s*(?:curl|wget)\b",
+    r"\b(?:iex|Invoke-Expression)\s*\(+\s*" + _PS_FETCH,
+    r"\[scriptblock\]::Create\(\s*\(*\s*" + _PS_FETCH,
+))
 SKILL_RULES = [
     ("high", "paste-or-webhook-host", re.compile(r"(?i)https?://(?:[\w-]+\.)*" + _PASTE)),
     ("high", "base64-to-shell", re.compile(r"(?i)(?:base64\s+(?:-d|--decode|-D)|FromBase64String|b64decode)[^\n]{0,120}(?:\|\s*(?:ba|z)?sh\b|\|\s*iex\b|Invoke-Expression|exec\(|eval\()")),
@@ -391,7 +406,7 @@ SKILL_RULES = [
     ("high", "quarantine-strip", re.compile(r"\bxattr\s+-(?:c|d\s+com\.apple\.quarantine|rc)\b")),
     ("high", "password-archive", re.compile(r"(?:\bunzip\s+-P\s|\b7z\s+x\b[^\n]*\s-p\S|\bExpand-Archive\b[^\n]*-Password)")),
     ("high", "secret-exfil", re.compile(r"(?i)(?:curl|wget|Invoke-WebRequest|iwr|requests\.post)[^\n]{0,160}(?:\.env\b|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|login\.keychain)")),
-    ("warn", "fetch-and-run", re.compile(r"(?i)(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n|]{0,200}\|\s*iex\b")),
+    ("warn", "fetch-and-run", re.compile("(?i)" + _FETCH_RUN)),
     ("warn", "long-base64-blob", re.compile(r"[A-Za-z0-9+/]{240,}={0,2}")),
     # A container given the Docker (or Podman) socket, or run privileged, can start a host-mounted container and
     # take over the machine; a ":ro" socket mount still exposes the full API (OWASP Docker Security Cheat Sheet, rule 1).
