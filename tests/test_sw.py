@@ -27,6 +27,25 @@ class Scan(unittest.TestCase):
     def test_removed_lines_ignored(self):
         self.assertEqual(sw.scan_text(f"commit 1\n+++ b/a\n-{FAKE_GH}\n"), [])
 
+    def test_stateless_github_app_token(self):
+        part = "a1B2c3D4-_" * 6
+        tok = "ghs_" + "1234567_" + "eyJ" + part + "." + "eyJ" + part + "." + part  # ghs_APPID_JWT, fake
+        f = sw.scan_text(f"commit 1\n+++ b/ci.log\n+remote: https://x-access-token:{tok}@github.com/o/r\n")
+        self.assertEqual([x["rule"] for x in f], ["github-app-token"])
+        self.assertNotIn(tok[8:], repr(f))
+        self.assertEqual(sw.scan_text("commit 1\n+++ b/x\n+ghs_APPID_JWT is the new format\n"), [])
+
+    def test_app_token_found_when_gitleaks_is_the_engine(self):
+        from unittest import mock
+        tok = "ghs_" + "1234567_eyJ" + "aB3dE5fG7h" * 3 + ".eyJ" + "kL9mN1pQ3r" * 3 + "." + "sT5uV7wX9y" * 3
+        log = f"commit abcdef1234567890\n+++ b/ci.log\n+{tok}\n+{FAKE_GH}\n"
+        leaks = '[{"RuleID": "github-pat", "Commit": "abcdef1234567890", "File": "ci.log"}]'
+        def run(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 0, leaks if cmd[0] == "gitleaks" else log, "")
+        with mock.patch.object(sw.shutil, "which", return_value="gitleaks"), mock.patch.object(sw.subprocess, "run", run):
+            engine, f = sw.scan_repo(".")
+        self.assertEqual((engine, [x["rule"] for x in f]), ("gitleaks", ["github-pat", "github-app-token"]))
+
     def test_real_git_history(self):
         with tempfile.TemporaryDirectory() as d:
             run = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, check=True)
@@ -63,6 +82,7 @@ class Gh(unittest.TestCase):
         self.assertEqual(sw.classify(403, "Upgrade to GitHub Pro or make this repository public to enable this feature."), "unavailable")
         self.assertEqual(sw.classify(204, ""), "on")
         self.assertEqual(sw.classify(404, "Not Found"), "unknown")
+        self.assertEqual(sw.classify(404, "Branch not protected"), "none")
 
     def test_parse_gh(self):
         st, data, msg = sw.parse_gh('HTTP/2.0 403 Forbidden\r\nX: y\r\n\r\n{"message":"Dependabot alerts are disabled for this repository."}')
@@ -185,6 +205,15 @@ class Device(unittest.TestCase):
         self.assertFalse(f["defender signatures age"]); self.assertFalse(f["firewall"])
         self.assertFalse(f["drive encryption"]); self.assertFalse(f["SMB1 server"]); self.assertFalse(f["remote desktop"])
         self.assertTrue(f["UAC"])
+
+    def test_secure_boot(self):
+        def f(**d):
+            return {c: ok for c, _, ok in sw.device_findings(d) if c.startswith("Secure Boot")}
+        self.assertEqual(f(secure_boot=1, sb_cert="Updated", sb_cert_error=None), {"Secure Boot": True, "Secure Boot 2023 certs": True})
+        self.assertIsNone(f(secure_boot=1, sb_cert="NotStarted")["Secure Boot 2023 certs"])
+        self.assertFalse(f(secure_boot=1, sb_cert="InProgress", sb_cert_error=2147942750)["Secure Boot 2023 certs"])
+        self.assertEqual(f(secure_boot=0), {"Secure Boot": False})
+        self.assertEqual(f(), {"Secure Boot": None})  # older BIOS machine: no key
 
     def test_unknowns_not_failures(self):
         f = {c: ok for c, _, ok in sw.device_findings({"defender": "unavailable", "bitlocker": 0, "uac": 1, "rdp_deny": 1})}

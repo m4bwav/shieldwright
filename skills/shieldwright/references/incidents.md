@@ -9,6 +9,6 @@ How to run one:
 4. Do changes from a device that is not the suspect one.
 5. Finish with prevention: 2FA, password manager, `SW device`, backups.
 
-When to send them to people: money lost (bank first, then police report; US ic3.gov, UK Action Fraud), a child at risk or intimate images (police; US NCMEC Take It Down), a work account (the employer's IT, before anything else).
+When to send them to people: money lost (bank first, then police report; US ic3.gov, UK Report Fraud, which replaced Action Fraud in December 2025: reportfraud.police.uk or 0300 123 2040; Scotland calls 101), a child at risk or intimate images (police; US NCMEC Take It Down), a work account (the employer's IT, before anything else).
 
 Token in a commit: see [repo-leak](repo-leak.md) for the full rotate-then-scrub order.

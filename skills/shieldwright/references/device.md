@@ -10,7 +10,10 @@
 | Drive encryption | Shell System.Volume.BitLockerProtection (the BitLocker cmdlets need admin) | "not available": Windows Home has Device encryption only on supported hardware; say so, no FIX. "off": Settings, Privacy and security, Device encryption |
 | UAC | registry EnableLUA | must be 1 |
 | SMB1 server | registry | turn off the SMB 1.0 Windows feature |
+| Secure Boot, and its 2023 certificates | registry SecureBoot\State and SecureBoot\Servicing (`UEFICA2023Status`: NotStarted, InProgress, Updated) | Off: switch it on in the firmware settings. Certificate error: PC maker's firmware update, then Windows Update. NotStarted or InProgress is `??`: keep Windows Update running. Save the BitLocker or device encryption recovery key (account.microsoft.com/devices/recoverykey) before either change |
 | Remote desktop | registry fDenyTSConnections | off unless the user uses it on purpose |
+
+The 2011 Secure Boot certificates began to expire in June 2026. A PC without the 2023 set still starts and still gets ordinary updates, but no new fixes for the boot stage, BitLocker bypass fixes included (Microsoft KB5079373, KB5068202; checked 2026-12-21). Never turn Secure Boot off to work around it.
 
 The BitLockerProtection value map (1 on, 2 off, 3 encrypting, 0 not available) comes from community sources, not Microsoft docs; the value 0 was seen on a Home box without Device encryption.
 

@@ -1,6 +1,6 @@
 # Accounts, passwords, 2FA
 
-Sources: NIST SP 800-63B-4 (final, July 2025), CISA Secure Our World, Have I Been Pwned Pwned Passwords API (checked live 2026-11-21).
+Sources: NIST SP 800-63B-4 (final, July 2025), CISA Secure Our World, Have I Been Pwned Pwned Passwords API (checked live 2026-12-21).
 
 ## Rules to give the user
 - One password manager (the browser's built-in one is fine); a unique, long password per account. Length beats symbols; no forced periodic changes; change a password when it is breached or reused.
@@ -16,3 +16,5 @@ Email, password manager, phone carrier (port-out PIN), bank and payment, Apple/G
 - Breached password: the user runs `SW pwned` and types it at the hidden prompt. Only the first 5 hex chars of its SHA-1 are sent (k-anonymity, `Add-Padding` header). A hit means change it everywhere it is used.
 - Breached email: point to haveibeenpwned.com in the browser; the API email search needs a paid key, so sw.py does not do it.
 - GitHub: `gh auth status` shows the token scopes; review Settings, Sessions, SSH keys, Personal access tokens (delete unused, set expiry), Applications.
+- `gh` 2.108 and later signs in with short-lived tokens it refreshes itself (default since 2026-12-16). An older sign-in keeps its non-expiring token: `gh auth logout`, then `gh auth login`, then `gh auth setup-git` for HTTPS remotes. A script asks `gh auth token` each time instead of keeping a copy.
+- npm: tokens that bypass 2FA stop publishing directly on 2027-02-28. Move a package to trusted publishing before then and delete the token.

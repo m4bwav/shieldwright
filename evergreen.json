@@ -13,16 +13,41 @@
   "source": null,
   "topic": "Defensive personal security: leaked secrets in git, GitHub repo security settings, accounts and 2FA, Windows device checks, breached passwords, incident playbooks",
   "tier": "moderate",
-  "interval_days": 30,
-  "last_checked": "2026-11-21",
-  "next_due": "2026-12-21",
+  "interval_days": 20.0,
+  "last_checked": "2026-12-21",
+  "next_due": "2027-01-11",
   "verify_at_use": false,
   "volatile_claims": [
-    "GitHub security REST endpoints and plan availability",
-    "git filter-repo sensitive-data flags",
-    "Pwned Passwords API",
-    "BitLockerProtection value map",
-    "account recovery URLs"
+    {
+      "claim": "GitHub security REST endpoints and plan availability",
+      "checked": "2026-12-21",
+      "recheck_days": 30
+    },
+    {
+      "claim": "git filter-repo sensitive-data flags",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Pwned Passwords API",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "GitHub token formats",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Reporting bodies named in the playbooks (IC3, Report Fraud, Take It Down, No More Ransom)",
+      "checked": "2026-12-21",
+      "recheck_days": 90
+    },
+    {
+      "claim": "BitLockerProtection value map (community sources; no Microsoft page found)",
+      "checked": "2026-11-21",
+      "recheck_days": 60
+    }
   ],
   "contradiction": null,
   "events": [],
@@ -38,12 +63,18 @@
       "m": null,
       "interval_after": 30,
       "note": "created"
+    },
+    {
+      "date": "2026-12-21",
+      "m": 0.5,
+      "interval_after": 20.0,
+      "note": "GitHub stateless app tokens missed by both engines (fixed), Secure Boot 2023 certificate check, Report Fraud, gitleaks feature complete; cost: searches 8 · fetches 38 · tool calls 17"
     }
   ],
   "counts": {
     "learnings": 3,
     "changes": 1,
-    "research": 1,
+    "research": 2,
     "tests": 1
   },
   "consolidate_every": 25,

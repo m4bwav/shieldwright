@@ -20,6 +20,9 @@ import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subpro
 
 # --- repo scan ---------------------------------------------------------------
 RULES = [
+    # GitHub App installation tokens, GITHUB_TOKEN included, are ghs_APPID_JWT (about 520 characters) since the 2026
+    # rollout; the classic rule below stops at the underscore after the app id, and so does gitleaks 8.30.1.
+    ("github-app-token", re.compile(r"\b(gh[ousr]_[A-Za-z0-9.]{1,40}_eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})")),
     ("github-token", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b")),
     ("aws-access-key", re.compile(r"\b((?:AKIA|ASIA)[A-Z0-9]{16})\b")),
     ("openai-key", re.compile(r"\b(sk-(?:proj-)?[A-Za-z0-9_-]{32,})\b")),
@@ -61,18 +64,25 @@ def scan_text(log_text):
     return out
 
 
+def git_history(path):
+    return subprocess.run(["git", "-C", path, "log", "-p", "--all", "--no-color", "--unified=0"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
 def scan_repo(path):
     if shutil.which("gitleaks"):
         r = subprocess.run(["gitleaks", "git", path, "--redact", "--no-banner", "--report-format", "json",
                             "--report-path", "-", "--exit-code", "0"], capture_output=True, text=True)
         try:
             data = json.loads(r.stdout or "[]")
-            return "gitleaks", [{"rule": d.get("RuleID"), "commit": (d.get("Commit") or "")[:12],
-                                 "file": d.get("File"), "match": "REDACTED"} for d in data]
+            finds = [{"rule": d.get("RuleID"), "commit": (d.get("Commit") or "")[:12],
+                      "file": d.get("File"), "match": "REDACTED"} for d in data]
+            # gitleaks takes security patches only, so its GitHub rule stays at the 40-character format
+            extra = [f for f in scan_text(git_history(path).stdout) if f["rule"] == "github-app-token"]
+            return "gitleaks", finds + extra
         except json.JSONDecodeError:
             pass  # fall through to built-in
-    r = subprocess.run(["git", "-C", path, "log", "-p", "--all", "--no-color", "--unified=0"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = git_history(path)
     if r.returncode:
         sys.exit(f"not a git repo: {path}")
     return "builtin", scan_text(r.stdout)
@@ -132,7 +142,7 @@ def parse_gh(raw):
 
 
 def classify(status, msg):
-    """on / off / unavailable / unknown. 404 or 403 is never read as 'off' unless the message says disabled."""
+    """on / off / none / unavailable / unknown. 404 or 403 is never read as 'off' unless the message says disabled."""
     if status in (200, 204):
         return "on"
     low = msg.lower()
@@ -140,6 +150,8 @@ def classify(status, msg):
         return "unavailable"
     if "disabled" in low:
         return "off"
+    if "not protected" in low:
+        return "none"  # "Branch not protected": available here, no rule set
     return "unknown"
 
 
@@ -282,6 +294,8 @@ try { $sh = New-Object -ComObject Shell.Application; $v = $sh.NameSpace(17).Pars
 try { $o.uac = (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System -ErrorAction Stop).EnableLUA } catch { $o.uac = "unavailable" }
 try { $o.smb1 = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters -ErrorAction Stop).SMB1 } catch { $o.smb1 = $null }
 try { $o.rdp_deny = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -ErrorAction Stop).fDenyTSConnections } catch { $o.rdp_deny = "unavailable" }
+try { $o.secure_boot = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State -ErrorAction Stop).UEFISecureBootEnabled } catch { $o.secure_boot = $null }
+try { $k = Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing -ErrorAction Stop; $o.sb_cert = $k.UEFICA2023Status; $o.sb_cert_error = $k.UEFICA2023Error } catch { $o.sb_cert = $null }
 $o.os = (Get-CimInstance Win32_OperatingSystem).Caption
 $o | ConvertTo-Json -Depth 4 -Compress
 """
@@ -322,6 +336,12 @@ def device_findings(d):
     out.append(("UAC", "on" if d.get("uac") == 1 else str(d.get("uac")), d.get("uac") == 1))
     out.append(("SMB1 server", "off" if d.get("smb1") in (None, 0) else "on", d.get("smb1") in (None, 0)))
     out.append(("remote desktop", "off" if d.get("rdp_deny") == 1 else "on", d.get("rdp_deny") == 1))
+    sb = d.get("secure_boot")
+    out.append(("Secure Boot", {1: "on", 0: "off"}.get(sb, "cannot tell"), {1: True, 0: False}.get(sb)))
+    if sb == 1:  # the 2011 certificates began to expire in June 2026; Windows Update installs the 2023 set
+        cert, err = d.get("sb_cert"), d.get("sb_cert_error")
+        out.append(("Secure Boot 2023 certs", f"{cert or 'unknown'}" + (f", error {err}" if err else ""),
+                    True if cert == "Updated" else False if err else None))
     return out
 
 
@@ -370,7 +390,7 @@ INCIDENTS = {
     "ransom-note": ["Disconnect the machine from the network (unplug or Wi-Fi off); do not power it off",
                     "Do not pay; photograph the note",
                     "From another device: change email and bank passwords, check backups are untouched",
-                    "Report it (US: ic3.gov; UK: Action Fraud); check nomoreransom.org for a decryptor",
+                    "Report it (US: ic3.gov; UK: Report Fraud, Scotland 101); check nomoreransom.org for a decryptor",
                     "Restore from an offline backup after a clean reinstall"],
     "sextortion-email": ["It is almost always a bluff reusing an old breached password; do not pay or reply",
                          "If the quoted password is still used anywhere, change it there (sw.py pwned)",
