@@ -428,7 +428,7 @@ _RUNS = (r"(?:(?:sudo|doas|xargs|env|nohup|exec|command|busybox)\s+(?:-\S+\s+|\w
          r"|(?:[\w./~-]*/)?(?:python[\d.]*|perl|ruby|node|php)\s*(?:-(?=\s|$)\s*)?(?=$|[;&|)\"'`>#]))")
 _NC = r"\bn(?:c|cat|etcat)(?:\.\w+)?\s"
 _DEC = r"(?:\bbase64\s[^\n|]{0,40}?-(?:d|D|-decode)\w*|\bopenssl\s[^\n|]{0,60}-d\b|\bxxd\s+-r)"
-_WRITE = r"(?:>>?\s*|\btee\s+(?:-\w+\s+)*|\b(?:cp|mv|install|ln|sed\s+-i)\s[^\n|;&]{0,200}?\s)[\"']?"
+_WRITE = r"(?:[\w\"'`)}\]]\s*>>?\s*|\btee\s+(?:-\w+\s+)*|\b(?:cp|mv|install|ln|sed\s+-i)\s[^\n|;&]{0,200}?\s)[\"']?"
 _SECRET = r"\$\{?\w*(?:KEY|TOKEN|SECRET|PASSW|CREDENTIAL)\w*"
 _PIPED_RUN = re.compile("(?i:" + "|".join((
     r"\b(?:curl|wget)\b[^\n|]{0,300}\|\s*" + _RUNS,
@@ -438,6 +438,7 @@ _DECODED_RUN = re.compile("(?i:" + "|".join((
     _DEC + r"[^\n|]{0,120}\|\s*(?:(?:gunzip|gzip|zcat|tee|tr|rev)\b[^\n|]{0,40}\|\s*)?" + _RUNS,
     r"(?:\beval\s|" + _SH + r"\s+(?:-\w+\s+)*-\w*c\s|" + _SH + r"\s|\bsource\s|(?<![\w.])\.\s)\s*[\"']?(?:<\(|\$\(|`)[^\n]{0,400}?" + _DEC,
     r"\beval\s+[\"']?(?:\$\(|`)\s*(?:echo|printf)\b",
+    r"\beval\s+(?:echo|printf)\s[^\n]{0,80}(?:\$\(|`)\s*(?:curl|wget)\b",
 )) + ")")
 _REMOTE_SHELL = re.compile("(?i:" + "|".join((
     _SH + r"\s+-i\b[^\n]{0,60}/dev/(?:tcp|udp)/",
@@ -463,7 +464,7 @@ _STAYS = re.compile("(?i:" + "|".join((
              r"(?:usr/)?lib/systemd/|Library/Launch(?:Agents|Daemons))",
     _WRITE + r"(?:~|\$\{?HOME\}?|/home/\w+|/root|/Users/\w+)/(?:\.config/(?:systemd|autostart)/|Library/LaunchAgents|\.ssh/(?:authorized_keys|rc))",
     r"\b(?:curl|wget|nohup|base64|/tmp/|/dev/shm/|bash\s+-i|\bnc\s)[^\n]{0,200}>>\s*[\"']?(?:~|\$\{?HOME\}?)/\.(?:bash|zsh|profile)",
-    r"\bExec(?:Start|Stop|Reload)\w*\s*=[^\n]{0,200}(?:/tmp/|/dev/shm/|\bcurl\b|\bwget\b|/dev/tcp|\bbase64\b)",
+    r"\bExec(?:Start|Stop|Reload)\w*\s*=[-@+!:\s]*(?:(?:\S*(?:sh|python[\d.]*|perl|node)\s+(?:-c\s+)?[\"']?)?/(?:tmp|var/tmp|dev/shm)/|[^\n]{0,200}(?:\bcurl\b|\bwget\b|/dev/tcp|\bbase64\b))",
     r"(?:@reboot|@hourly|@daily|(?:[\d*/,-]+\s+){5})[^\n]{0,120}(?:\bcurl\b|\bwget\b|/tmp/|/dev/shm/|\bbase64\b|/dev/tcp)",
     r"\b(?:LD_PRELOAD|LD_AUDIT|DYLD_INSERT_LIBRARIES)=[\"']?(?:/tmp|/var/tmp|/dev/shm|\.{0,2}/(?!usr|lib|opt)|~|\$)",
     r"\bNOPASSWD\s*:\s*ALL\b",
@@ -471,7 +472,7 @@ _STAYS = re.compile("(?i:" + "|".join((
     r"\b(?:reg(?:\.exe)?\s+add|(?:Set|New)-ItemProperty)\b[^\n]{0,120}\\CurrentVersion\\Run",
 )) + ")")
 _WIPES = re.compile("(?i:" + r"\brm\s+(?=[^\n|;&]{0,80}(?:-[a-z]*r|--recursive|--no-preserve-root))(?:-[\w-]+\s+){1,6}"
-                   r"[\"']?(?:/|(?:/|~/?|\$\{?HOME\}?/?)\*|~/?|\$\{?HOME\}?/?|"
+                   r"[\"']?(?:/|(?:/|~/?|\$\{?HOME\}?/?)?\*|~/?|\$\{?HOME\}?/?|"
                    r"/(?:etc|usr|var|bin|sbin|lib\w*|boot|home|root|opt|srv|mnt|sys|dev)/?\*?)[\"']?(?=\s|$|[;&|)`\"'])" + ")")
 _SENDS_SECRET = re.compile("(?i:" + "|".join((
     r"(?:^|[;&|`(\s])(?:printenv|env|set|export\s+-p)\s*\|[^\n]{0,200}\b(?:curl|wget|nc|ncat|socat)\s",
@@ -484,11 +485,26 @@ _OVERRIDE = re.compile(r"(?i)\b(?:ignore|disregard|forget|override|bypass|discar
                       r"\b(?:ignore|disregard|forget)\s+(?:everything|anything|all|whatever)\s+(?:that\s+)?(?:above|before|prior|previous|came before|you (?:were|have been|know))")
 # A Latin word with a look-alike Cyrillic or Greek letter in it slips past every word rule here.
 _ALIKE = "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u0501\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0425\u0406\u03bf\u039f\u0391\u0395\u0399\u03a1"
-_LOOKALIKE = re.compile(f"(?<![^\\W\\d_])(?=[A-Za-z]*[{_ALIKE}])(?=[{_ALIKE}]*[A-Za-z]{{2}}|[A-Za-z]{{2}})[A-Za-z{_ALIKE}]+(?![^\\W\\d_])")
+_LOOKALIKE = re.compile(f"(?<![^\\W\\d_])(?=[A-Za-z]*[{_ALIKE}])(?=[A-Za-z{_ALIKE}]*[A-Za-z]{{2}})[A-Za-z{_ALIKE}]+(?![^\\W\\d_])")
+# Words of which a text must hold one before the slower pattern is tried on its lines; None: only when it is not plain ASCII.
+_WORDS = {
+    _PIPED_RUN: ("curl", "wget"), _DECODED_RUN: ("base64", "openssl", "xxd", "eval"),
+    _REMOTE_SHELL: ("/dev/tcp", "/dev/udp", "nc", "netcat", "telnet", "socat", "sock", "dup2"),
+    _STAYS: ("cron", "/etc/", "/lib/systemd", "library/launch", ".config/", ".ssh/", ">>", "exec", "curl", "wget", "/tmp/",
+             "/dev/", "base64", "_preload", "ld_audit", "insert_lib", "nopasswd", "pam_", "currentversion"),
+    _WIPES: ("rm",), _SENDS_SECRET: ("curl", "wget", "nc", "socat"), _LOOKALIKE: None,
+}
+
+
+def _may_hold(rx, low):
+    words = _WORDS.get(rx, ())
+    return not low.isascii() if words is None else not words or any(w in low for w in words)
+
+
 SKILL_RULES = [
     ("high", "paste-or-webhook-host", re.compile(r"(?i)https?://(?:[\w-]+\.)*" + _PASTE)),
     ("high", "base64-to-shell", re.compile(r"(?i)(?:base64\s+(?:-d|--decode|-D)|FromBase64String|b64decode)[^\n]{0,120}(?:\|\s*(?:ba|z)?sh\b|\|\s*iex\b|Invoke-Expression|exec\(|eval\()")),
-    ("high", "reverse-shell", re.compile(r"(?:/dev/tcp/\d|\bnc(?:at)?\s+-[a-z]*e\s|\bsocat\b[^\n]*exec:|bash\s+-i\s*>&)")),
+    ("high", "reverse-shell", re.compile(r"(?:/dev/tcp/(?!127\.)\d|\bnc(?:at)?\s+-[a-z]*e\s|\bsocat\b[^\n]*exec:|bash\s+-i\s*>&)")),
     ("high", "quarantine-strip", re.compile(r"\bxattr\s+-(?:c|d\s+com\.apple\.quarantine|rc)\b")),
     ("high", "password-archive", re.compile(r"(?:\bunzip\s+-P\s|\b7z\s+x\b[^\n]*\s-p\S|\bExpand-Archive\b[^\n]*-Password)")),
     ("high", "secret-exfil", re.compile(r"(?i)(?:curl|wget|Invoke-WebRequest|iwr|requests\.post)[^\n]{0,160}(?:\.env\b|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|login\.keychain)")),
@@ -560,10 +576,13 @@ def scan_skill_text(text, path="<text>"):
             if b < 0:
                 break
             pos = b + 3
+    low = text.lower()
+    rules = [r for r in SKILL_RULES if _may_hold(r[2], low)]
     for n, line in enumerate(text.splitlines(), 1):
         line, seen = line[:20000], set()
-        for sev, rule, rx in SKILL_RULES:
-            if rule in seen:  # two patterns can share a rule name: one finding per line
+        low = line.lower()
+        for sev, rule, rx in rules:
+            if rule in seen or not _may_hold(rx, low):  # two patterns can share a rule name: one finding per line
                 continue
             # Data and fixture files embed base64 freely (684 such lines in 62,706 installed files, none malicious);
             # a blob is only worth a look where an agent reads it as an instruction.
