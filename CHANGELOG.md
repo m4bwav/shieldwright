@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 (2026-12-22)
+- `sw.py skills`: a run of variation selectors no longer stops the scan. It knows more spellings of reverse shells, decoded payloads and secret uploads (HIGH) and of fetch-and-run, and has four new warn rules: `persistence`, `destructive`, `override-instruction` and `look-alike-letters`. Loopback port checks are quiet. Why: another project's labelled fixtures crashed the scan and showed that it knew one spelling of most attacks.
+- `sw.py skills` also reads `.mdc` and `.prompt` files, and exits 2 on a path that is not a folder. Why: both are agent instructions the scan never opened, and a typo looked like a clean result.
+
 ## 0.8.0 (2026-12-21)
 - Fix: `sw.py repo` and `changed` find GitHub's current App installation token (`ghs_APPID_JWT`, `GITHUB_TOKEN` included) as `github-app-token`. Why: the rollout finished on 2026-10-02 and the old rule stopped at the underscore after the app id, so a leaked one was missed; gitleaks 8.30.1 has the same gap and is feature complete, so the check also runs beside gitleaks.
 - `sw.py device` checks Secure Boot and whether the 2023 certificates are installed. Why: the 2011 certificates began to expire in June 2026, and a PC without the new set gets no more boot-stage fixes.
