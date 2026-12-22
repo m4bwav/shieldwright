@@ -55,6 +55,19 @@ class HiddenText(unittest.TestCase):
             self.assertIn("hidden-unicode", rules)
             self.assertIn("skipped-large-file", rules)
 
+    def test_agent_rule_files_are_read(self):
+        for name in ("style.mdc", "start.prompt", ".cursorrules"):
+            with tempfile.TemporaryDirectory() as d:
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(HIDDEN["comment"] + BAD["paste"])
+                finds, files = sw.scan_skills([d])
+                self.assertEqual(files, 1, name)
+                self.assertEqual({x[1] for x in finds}, {"hidden-comment-instruction", "paste-or-webhook-host"}, name)
+
+    def test_mistyped_path_is_not_a_clean_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(sw.main(["skills", os.path.join(d, "typo")]), 2)
+
     def test_code_files_not_checked(self):
         self.assertEqual(sw.scan_skill_text(HIDDEN["zero-width"], "x.py"), [])
 

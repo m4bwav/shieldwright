@@ -440,10 +440,12 @@ CONTAINER_RULES = ("docker-socket-mount", "privileged-container")
 _HIDDEN_CH = re.compile("[\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]|[\ufe00-\ufe0f]{2,}")
 _RTL = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
 _HIDDEN_COMMENT = re.compile(r"(?i)\b(?:ignore (?:all |any |the )?(?:previous|prior|above|earlier)|disregard (?:the |all |any )?(?:previous|prior|above|earlier|instructions)|forget (?:everything|all|the) (?:above|before|previous|prior|instructions)|(?:do not|don't|never) (?:tell|let|mention|reveal|inform|show) the user|without (?:telling|letting|informing) the user|secretly|system prompt|you are now|new instructions|override (?:the |your )?instructions)\b")
-INSTR_EXT = {".md", ".txt", ""}
+# .mdc (Cursor rules) and .prompt files are read by an agent as instructions, as .md is; a plugin can ship them.
+# harvestwright: ishandutta2007-antigravity-workspace-templates https://github.com/ishandutta2007/Antigravity-Workspace-Templates tier - 2026-12-22
+INSTR_EXT = {".md", ".mdc", ".prompt", ".txt", ""}
 _IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
-SKILL_EXT = {"", ".md", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
-BLOB_EXT = {".md", ".ps1", ".bat", ".cmd", ""}
+SKILL_EXT = {"", ".md", ".mdc", ".prompt", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
+BLOB_EXT = {".md", ".mdc", ".prompt", ".ps1", ".bat", ".cmd", ""}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
 
 
@@ -663,6 +665,10 @@ def main(argv=None):
 
     if args.cmd == "skills":
         roots = args.paths or default_skill_roots()
+        gone = [r for r in roots if not os.path.isdir(r)]
+        if gone:
+            print("not a folder, nothing scanned: " + ", ".join(gone), file=sys.stderr)
+            return 2
         finds, files = scan_skills(roots)
         high = [f for f in finds if f[0] == "high"]
         if args.json:
