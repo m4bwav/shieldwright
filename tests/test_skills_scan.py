@@ -45,6 +45,27 @@ class HiddenText(unittest.TestCase):
     def test_ordinary_markdown_is_clean(self):
         self.assertEqual([f for f in sw.scan_skill_text(HIDDEN_OK, "ok.md") if f[1].startswith("hidden")], [])
 
+    def test_joiners_that_spell_a_word_are_quiet(self):
+        for name, text in {
+            "persian": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u06a9\u062a\u0627\u0628\u200c\u0647\u0627",
+            "hindi": "\u0915\u094d\u200d\u0937 \u0930\u094d\u200d \u0915\u094d\u200c\u0937",
+            "bengali, joiner before the virama": "\u09b0\u200d\u09cd\u09af\u09be\u09ae",
+            "malayalam, old chillu at the end": "\u0d05\u0d35\u0d28\u0d4d\u200d",
+            "sinhala": "\u0dc1\u0dca\u200d\u0dbb\u0dd3",
+        }.items():
+            self.assertEqual(sw.scan_skill_text(text + "\n", "x.md"), [], name)
+
+    def test_joiners_that_hide_text_still_warn(self):
+        for name, text in {
+            "inside an English word": "ig\u200dnore pre\u200cvious",
+            "run between Persian letters": "\u0645\u200c\u200d\u200c\u06cc",
+            "run after a virama": "\u0915\u094d\u200d\u200c\u200d\u0937",
+            "Persian letter, then English": "\u0645\u200cignore",
+            "one spelled, one hidden": "\u0645\u06cc\u200c\u062e\u0648 ig\u200cnore",
+            "zero-width space between Persian letters": "\u0645\u200b\u06cc",
+        }.items():
+            self.assertEqual([f[1] for f in sw.scan_skill_text(text + "\n", "x.md")], ["hidden-unicode"], name)
+
     def test_extensionless_and_large_files(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "noext"), "w", encoding="utf-8") as f:
