@@ -411,7 +411,7 @@ _PRIV_IP = re.compile(r"^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\
 # stays quiet. harvestwright: ishandutta2007-speedupmac https://github.com/ishandutta2007/speedupmac tier - 2026-12-21
 _PS_FETCH = r"(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|New-Object\s+(?:System\.)?Net\.WebClient)\b"
 _FETCH_RUN = "|".join((
-    r"(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
+    r"(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b(?!-\w)",
     r"(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|\.DownloadString\()[^\n|]{0,200}\|\s*(?:iex|Invoke-Expression)\b",
     r"\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
     r"\beval\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
@@ -553,6 +553,30 @@ def default_skill_roots():
     return [c for c in cands if os.path.isdir(c)]
 
 
+# One command may be spread over lines: a backslash ends the line in a POSIX shell, a backtick after a space in
+# PowerShell, a caret in cmd, and a line may stop at a pipe (a Markdown table row, which starts with one, does not count).
+# harvestwright: voltagent-awesome-openclaw-skills https://github.com/VoltAgent/awesome-openclaw-skills tier - 2026-12-22
+_CONT = re.compile(r"(?<!\\)(?:\\\\)*\\$|(?<=\s)`$|(?<!\^)\^$")
+
+
+def joined_commands(lines, width=20000):
+    """(first line number, last line number, whole command) for every command that covers more than one line."""
+    out, parts, size, first, table, pipe = [], [], 0, 0, False, False
+    for n, line in enumerate(lines, 1):
+        if not parts:
+            first, size, table, pipe = n, 0, line.lstrip().startswith("|"), False
+        more = bool(_CONT.search(line))
+        parts.append(line[:-1] if more else line)
+        size += len(line) + 1
+        if line.strip():  # a blank line after a pipe does not end the command
+            pipe = not table and line.rstrip().endswith(("|", "|&"))
+        if n == len(lines) or size >= width or not (more or pipe):
+            if n > first:
+                out.append((first, n, "".join(parts)[:width]))
+            parts = []
+    return out
+
+
 def scan_skill_text(text, path="<text>"):
     """Findings for one file: (severity, rule, path, line, snippet)."""
     out = []
@@ -583,7 +607,8 @@ def scan_skill_text(text, path="<text>"):
             pos = b + 3
     low = text.lower()
     rules = [r for r in SKILL_RULES if _may_hold(r[2], low)]
-    for n, line in enumerate(text.splitlines(), 1):
+    lines, hit = text.splitlines(), {}
+    for n, line in enumerate(lines, 1):
         line, seen = line[:20000], set()
         low = line.lower()
         for sev, rule, rx in rules:
@@ -595,11 +620,18 @@ def scan_skill_text(text, path="<text>"):
                 continue
             if rx.search(line):
                 seen.add(rule)
+                hit.setdefault(n, set()).add(rule)
                 out.append((sev, rule, path, n, line.strip()[:120]))
         for m in _IP_URL.finditer(line):
             if not _PRIV_IP.match(m.group(1)):
                 out.append(("high", "raw-ip-url", path, n, line.strip()[:120]))
                 break
+    for first, last, line in joined_commands(lines):  # only what no single line of the command showed
+        seen, low = set().union(*(hit.get(n, ()) for n in range(first, last + 1))), line.lower()
+        for sev, rule, rx in rules:
+            if rule not in seen and rule != "long-base64-blob" and _may_hold(rx, low) and rx.search(line):
+                seen.add(rule)
+                out.append((sev, rule, path, first, " ".join(line.split())[:120]))
     return out
 
 
