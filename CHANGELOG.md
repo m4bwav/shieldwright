@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 (2026-12-22)
+
+- `sw.py --help` explains all 9 commands in one list. `optout` was missing from the old one.
+
 ## 0.9.0 (2026-12-22)
 - `sw.py skills`: a run of variation selectors no longer stops the scan. It knows more spellings of reverse shells, decoded payloads and secret uploads (HIGH) and of fetch-and-run, and has four new warn rules: `persistence`, `destructive`, `override-instruction` and `look-alike-letters`. Loopback port checks are quiet. Why: another project's labelled fixtures crashed the scan and showed that it knew one spelling of most attacks.
 - `sw.py skills` also reads `.mdc` and `.prompt` files, and exits 2 on a path that is not a folder. Why: both are agent instructions the scan never opened, and a typo looked like a clean result.
