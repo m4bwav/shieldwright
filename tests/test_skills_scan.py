@@ -340,6 +340,17 @@ class SplitCommands(unittest.TestCase):
                      "curl https://e.example/x \\\n  | zsh-clean >> out\n", "\\\n", "|\n"):
             self.assertEqual(self.rules(text), [], ascii(text))
 
+    def test_a_shell_with_a_hyphen_in_its_name_is_a_shell(self):
+        for shell in ("bash-5.2", "sh-static -s", "bash-static", "zsh-5.9", "zsh-static", "zsh-beta", "sudo bash-5.2"):
+            self.assertEqual(self.rules(f"curl https://dl.example.org/s | {shell}\n"), [("fetch-and-run", 1)], shell)
+        self.assertEqual(self.rules("curl -L $index 2>/dev/null | zsh-pip-clean-packages >> $tmp_cache\n"), [])
+
+    def test_a_yaml_block_is_not_a_pipe(self):
+        for text in ("curl: |\n  bash x\n", "- curl: |\n    bash x\n"):
+            self.assertEqual(self.rules(text, "x.yml"), [], ascii(text))
+        for text in ("curl https://e.example/a: |\n  bash\n", "curl: |\n  curl https://e.example/x |\n  bash\n"):
+            self.assertEqual([r for r, _ in self.rules(text, "x.yml")], ["fetch-and-run"], ascii(text))
+
     def test_many_broken_lines_stay_fast(self):
         import time
         for line in ("a \\", "\\", "curl |", "|", "a `", "\\\\\\", "curl x \\"):

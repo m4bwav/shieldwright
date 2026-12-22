@@ -411,7 +411,7 @@ _PRIV_IP = re.compile(r"^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\
 # stays quiet. harvestwright: ishandutta2007-speedupmac https://github.com/ishandutta2007/speedupmac tier - 2026-12-21
 _PS_FETCH = r"(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|New-Object\s+(?:System\.)?Net\.WebClient)\b"
 _FETCH_RUN = "|".join((
-    r"(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b(?!-\w)",
+    r"(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b(?!(?<=zsh)-(?!static|beta)[a-z])",  # zsh-name: a plugin function
     r"(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|\.DownloadString\()[^\n|]{0,200}\|\s*(?:iex|Invoke-Expression)\b",
     r"\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
     r"\beval\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
@@ -557,6 +557,7 @@ def default_skill_roots():
 # PowerShell, a caret in cmd, and a line may stop at a pipe (a Markdown table row, which starts with one, does not count).
 # harvestwright: voltagent-awesome-openclaw-skills https://github.com/VoltAgent/awesome-openclaw-skills tier - 2026-12-22
 _CONT = re.compile(r"(?<!\\)(?:\\\\)*\\$|(?<=\s)`$|(?<!\^)\^$")
+_NOT_PIPE = re.compile(r"\s*(?:\||(?:-\s+)?[\w.-]+:\s+\|\s*$)")  # a Markdown table row, or a YAML key that opens a text block
 
 
 def joined_commands(lines, width=20000):
@@ -564,7 +565,7 @@ def joined_commands(lines, width=20000):
     out, parts, size, first, table, pipe = [], [], 0, 0, False, False
     for n, line in enumerate(lines, 1):
         if not parts:
-            first, size, table, pipe = n, 0, line.lstrip().startswith("|"), False
+            first, size, table, pipe = n, 0, bool(_NOT_PIPE.match(line)), False
         more = bool(_CONT.search(line))
         parts.append(line[:-1] if more else line)
         size += len(line) + 1
