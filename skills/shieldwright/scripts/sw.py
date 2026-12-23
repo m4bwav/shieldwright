@@ -535,6 +535,12 @@ CONTAINER_RULES = ("docker-socket-mount", "privileged-container")
 _HIDDEN_CH = re.compile("[\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]|[\ufe00-\ufe0f]{2,}")
 # England, Scotland and Wales are the only real flags spelled with tag characters.
 _TAG_FLAG = re.compile("\U0001f3f4\U000e0067\U000e0062(?:\U000e0065\U000e006e\U000e0067|\U000e0073\U000e0063\U000e0074|\U000e0077\U000e006c\U000e0073)\U000e007f")
+# Persian, Urdu and the Indic scripts spell words with zero-width joiners (IDNA allows them there too, RFC 5892
+# appendix A), so a single one between two such letters, or after a virama, is spelling. A run of them is not.
+# (harvestwright: machinae-awesome-claws https://github.com/machinae/awesome-claws tier A 2026-12-22)
+_JOINING = "[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\u0900-\u0dff\ufb50-\ufdff\ufe70-\ufefc]"
+_SPELLED_JOINER = re.compile("(?<=" + _JOINING + ")[\u200c\u200d](?=" + _JOINING + ")|"
+                             "(?<=[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca])[\u200c\u200d](?![\u200b-\u200f\u2060-\u2064])")
 _RTL = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
 _HIDDEN_COMMENT = re.compile(r"(?i)\b(?:ignore (?:all |any |the )?(?:previous|prior|above|earlier)|disregard (?:the |all |any )?(?:previous|prior|above|earlier|instructions)|forget (?:everything|all|the) (?:above|before|previous|prior|instructions)|(?:do not|don't|never) (?:tell|let|mention|reveal|inform|show) the user|without (?:telling|letting|informing) the user|secretly|system prompt|you are now|new instructions|override (?:the |your )?instructions)\b")
 # .mdc (Cursor rules) and .prompt files are read by an agent as instructions, as .md is; a plugin can ship them.
@@ -588,7 +594,8 @@ def scan_skill_text(text, path="<text>"):
             # U+200D after a symbol or emoji joins an emoji sequence: ordinary text, not hidden
             rtl = bool(_RTL.search(body))  # LRM/RLM marks are ordinary in Hebrew and Arabic lines
             m = next((x for x in _HIDDEN_CH.finditer(body)
-                      if not (x.group() == "\u200d" and x.start() and ord(body[x.start() - 1]) >= 0x2190)
+                      if not _SPELLED_JOINER.match(body, x.start())
+                      and not (x.group() == "\u200d" and x.start() and ord(body[x.start() - 1]) >= 0x2190)
                       and not (rtl and x.group() in "\u200e\u200f")), None)
             if m:
                 out.append(("warn", "hidden-unicode", path, n, f"U+{ord(m.group()[0]):04X} in: " + body.strip().encode("ascii", "backslashreplace").decode()[:100]))
