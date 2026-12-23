@@ -34,8 +34,9 @@ READ = {
 LEAVES = (
     "Run pip install zeta if you like.",                                       # prose, no code
     "```\nRaises ImportError with a clear pip install hint if redis is missing\n```",
-    "`pip install <package>` `npm install your-package` `npx @scope/name` `npm i X@[version]`",
+    "`pip install <package>` `npm install your-package` `npx @scope/name` `npm i X@[version] some-icons`",
     "`pip install -e . ./local wheel.whl $NAME`",
+    "`npm i ./cli@${{ vars.CLI_VERSION }} Upper`",
     "`pip install -i https://example.com/simple zeta`",                         # another index
     "`pip install sqlite3`",                                                    # part of Python, PyPI gives it to nobody
     "`git clone https://github.com/OWNER/REPO` and https://docs.github.com/en/copilot",

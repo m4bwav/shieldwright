@@ -30,19 +30,19 @@ _ELSEWHERE = {"-i", "--index-url", "--index", "--default-index", "--registry", "
 _TAKES = set("""-r --requirement -c --constraint -t --target --prefix --python --python-version --platform --root --group --extra --extra-index-url -f --find-links
 --implementation --abi --only-binary --no-binary --trusted-host --progress-bar --cache-dir --log --timeout -C --dir --cwd --filter -w --workspace --version --features -F --call --bin --example --branch --tag --rev --project --directory -v""".split())
 _PLACEHOLDER = re.compile(r"(?i)(?:.*[^a-z0-9])?(?:your\w*|my(?:org|repo|app|project|package|company)?|example|sample|placeholder|acme|foo|bar|baz|xxx+)(?:[^a-z0-9].*)?"
-                          r"|(?:(?:some|the|a|an|this|new|other|any)-)?(?:org|owner|user|username|company|scope|packages?|pkg|name|repo|repository|project|module|library|lib|tool|"
+                          r"|some-[\w-]+|(?:(?:the|a|an|this|new|other|any)-)?(?:org|owner|user|username|company|scope|packages?|pkg|name|repo|repository|project|module|library|lib|tool|"
                           r"author|plugin)(?:-(?:name|a|b|x|\d+))*")
 _STAND_IN_HOST = re.compile(r"(?:your|my|example|sample|some|test|dummy|fake|internal)[\w-]*|api|app|site|website|service|server|host|domain|company|partner|customer|client|"
                             r"acme|foo|bar|baz|evil|attacker|malicious|corp|org|vendor")
 # What may stand in front of a launcher when the line is a command and no sentence: a prompt, a wrapper, a label, a call in a script.
 _BEFORE = re.compile(r"\W*|\d+\.|sudo|doas|env|time|exec|cmd(?:\.exe)?|/c|RUN|CMD|-m|uv|(?:\S*/)?py(?:thon)?[\d.]*(?:\.exe)?|\w+=\S*|\S+:|[\w.]*(?:run|call|output|popen|system|spawn|spawnSync|execSync)", re.I)
-_SHAPE = {"npm": re.compile(r"(?:@[a-z0-9~][\w.~-]*/)?[a-z0-9~][\w.~-]*"), "pypi": re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?"),
+_SHAPE = {"npm": re.compile(r"(?:@[a-z0-9~][a-z0-9_.~-]*/)?[a-z0-9~][a-z0-9_.~-]*"), "pypi": re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?"),
           "crates": re.compile(r"[A-Za-z][\w-]*"), "gems": re.compile(r"[A-Za-z0-9][\w.-]*")}
 _CONFIG = re.compile(r"""["']?command["']?\s*[:=]\s*["'](?:cmd["'],?\s*["']?args["']?\s*[:=]\s*\[\s*["']/c["'],\s*["'])?([\w./-]+)["']\s*,?\s*(?:["']?args["']?\s*[:=]\s*\[)?([^\]]{0,600})\]""")
 _GITHUB = re.compile(r"(?i)(?:(?<![\w.-])(?:www\.)?github\.com[/:]|\braw\.githubusercontent\.com/|\b(?:skills add|marketplace add|gh repo clone|degit)\s+)([a-z0-9][a-z0-9-]*)/([\w.-]+)")
 _CDN = re.compile(r"(?i)\b(?:cdn\.jsdelivr\.net/npm|unpkg\.com|esm\.sh)/((?:@[\w.~-]+/)?[\w.~-]+)")
 _NOT_OWNERS = {"topics", "features", "orgs", "apps", "marketplace", "settings", "sponsors", "login", "about", "search", "users", "collections", "trending", "enterprise", "https", "advisories", "user-attachments"}
-_HOST = re.compile(r"(?i)\bhttps?://((?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9])(?![\w.{$<%*-])")
+_HOST = re.compile(r"(?i)\bhttps?://((?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+))(?![\w{$<%*-]|\.\w)")
 _RESERVED = re.compile(r"(?i)(?:^|\.)(?:example\.\w+|example|test|invalid|localhost|local|internal|lan|corp|home|svc|onion)$")
 
 
@@ -66,6 +66,7 @@ def _code(text, prose):
 
 
 def _words(command):
+    command = re.sub(r"\$\{\{.*?\}\}", "$", command)
     command = re.sub(r"(?<=[\w.-])\[[\w\s,.-]*\]", "", re.sub(r"[@=]+\[[^\]]*\]", "", command))          # the extras in name[extra]
     command = re.sub(r"""\s\([^()"']*\)|\S+ @ (?=\w+\+)""", " ", command)           # a remark in brackets; `name @ git+https://...` comes from there
     command = re.split(r"\s#|&&|\|\||[;|]|\s>|\s&\s", command)[0]
@@ -130,6 +131,8 @@ def find(text, prose=True):
         for key in _from_command(words):
             add(key, n, True)
     for n, line in enumerate(text.splitlines(), 1):
+        if not re.search(r"(?i)://|github|\b(?:add|clone|degit)\b", line):
+            continue
         run = bool(re.search(r"(?i)\b(?:git clone|curl|wget|irm|iwr|git\+https|(?:skills|marketplace|mcp) add|degit|gh repo clone)\b|\bMCP server\b|[\"']url[\"']\s*:", line))
         for m in _GITHUB.finditer(line):
             repo = re.sub(r"\.git$|\.+$", "", m[2])
@@ -235,7 +238,7 @@ def check(found, ask=status, dns=resolves):
             return look_up(key, ask, dns, rdap)
         except NoAnswer as e:
             return e
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(16) as pool:
         for key, said in zip(found, pool.map(one, found)):
             if isinstance(said, NoAnswer):
                 unknown[key] = str(said)
