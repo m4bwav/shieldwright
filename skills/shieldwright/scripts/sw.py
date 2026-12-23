@@ -18,6 +18,8 @@ https://github.com/ishandutta2007/star-history-user tier - 2026-12-16 (written f
 """
 import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
+import pycache
+
 # --- repo scan ---------------------------------------------------------------
 RULES = [
     # GitHub App installation tokens, GITHUB_TOKEN included, are ghs_APPID_JWT (about 520 characters) since the 2026
@@ -541,9 +543,13 @@ _HIDDEN_COMMENT = re.compile(r"(?i)\b(?:ignore (?:all |any |the )?(?:previous|pr
 # harvestwright: ishandutta2007-antigravity-workspace-templates https://github.com/ishandutta2007/Antigravity-Workspace-Templates tier - 2026-12-22
 INSTR_EXT = {".md", ".mdc", ".prompt", ".txt", ""}
 _IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
-SKILL_EXT = {"", ".md", ".mdc", ".prompt", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
+SKILL_EXT = {"", ".md", ".mdc", ".prompt", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd",
+             ".pyw", ".fish", ".command", ".rb", ".pl", ".php", ".lua", ".vbs", ".jsx", ".tsx", ".mts", ".cts"}
+# Can be started, or holds what can, and no rule here can read it: the scan counts them. Python caches have a check of their own.
+CLOSED_EXT = {".exe", ".com", ".scr", ".msi", ".dll", ".so", ".dylib", ".pyd", ".node", ".wasm", ".jar", ".class", ".lnk", ".scpt", ".app", ".dmg", ".pkg", ".deb", ".rpm",
+              ".zip", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".7z", ".rar", ".whl", ".vsix", ".asar", ".mcpb", ".dxt", ".skill", ".plugin"}
 BLOB_EXT = {".md", ".mdc", ".prompt", ".ps1", ".bat", ".cmd", ""}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv"}        # named in the output, so that nobody takes them for read
 
 
 def default_skill_roots():
@@ -603,11 +609,17 @@ def scan_skill_text(text, path="<text>"):
     return out
 
 
-def scan_skills(roots):
-    finds, files = [], 0
+def scan_skills(roots, notes=None):
+    """Findings and the number of files read. notes: a dict that gets what was not read and how the Python caches compare."""
+    finds, files, folders, closed, known = [], 0, [], {}, {}
     for root in roots:
         for d, dirs, names in os.walk(root):
+            exts = [os.path.splitext(x)[1].lower() for x in names]
+            for x in [x for x in dirs if x in SKIP_DIRS] + [x for x in exts if x in CLOSED_EXT]:
+                closed[x] = closed.get(x, 0) + 1
             dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+            folders.append((d, names))
+            folders += [(p, os.listdir(p)) for p in (os.path.join(d, x) for x in dirs if x.lower() == "__pycache__") if os.path.islink(p) and os.path.isdir(p)]
             for nm in names:
                 if os.path.splitext(nm)[1].lower() not in SKILL_EXT:
                     continue
@@ -616,14 +628,22 @@ def scan_skills(roots):
                     if os.path.getsize(fp) > 1_000_000:
                         if os.path.splitext(nm)[1].lower() in INSTR_EXT:  # padding past the cap must not hide text
                             finds.append(("warn", "skipped-large-file", fp, 0, f"{os.path.getsize(fp)} bytes, not scanned: read it"))
+                        else:
+                            closed["over 1 MB"] = closed.get("over 1 MB", 0) + 1
                         continue
-                    with open(fp, encoding="utf-8", errors="replace") as f:
-                        text = f.read()
+                    with open(fp, "rb") as f:
+                        raw = f.read()
                 except OSError:
                     continue
                 files += 1
-                finds += scan_skill_text(text, fp)
-    return finds, files
+                same = (os.path.splitext(nm)[1].lower(), hashlib.sha256(raw).digest())        # each version of a plugin brings the same files again
+                if same not in known:
+                    known[same] = scan_skill_text(raw.decode("utf-8", "replace").replace("\r\n", "\n"), fp)
+                finds += [(sev, rule, fp, n, snip) for sev, rule, _, n, snip in known[same]]
+    odd, caches = pycache.check(folders)
+    if notes is not None:
+        notes.update(not_read=closed, caches=caches)
+    return finds + [(sev, rule, fp, 0, detail) for sev, rule, fp, detail in odd], files
 
 
 # agentperms: read-only audit of agent permission files. Never writes any settings file.
@@ -773,15 +793,23 @@ def main(argv=None):
         if gone:
             print("not a folder, nothing scanned: " + ", ".join(gone), file=sys.stderr)
             return 2
-        finds, files = scan_skills(roots)
+        notes = {}
+        finds, files = scan_skills(roots, notes)
         high = [f for f in finds if f[0] == "high"]
         if args.json:
             keys = ("severity", "rule", "path", "line", "snippet")
-            print(json.dumps({"roots": roots, "files": files, "findings": [dict(zip(keys, f)) for f in finds]}, indent=1))
+            print(json.dumps({"roots": roots, "files": files, "findings": [dict(zip(keys, f)) for f in finds], **notes}, indent=1))
         else:
             print(f"scanned {files} files under {len(roots)} root(s)")
+            if notes["not_read"]:
+                print("not read: " + ", ".join(f"{k} {v}x" for k, v in sorted(notes["not_read"].items())))
+            if notes["caches"]:
+                print("Python caches: " + "; ".join(f"{v} {k}" for k, v in sorted(notes["caches"].items(), key=lambda x: -x[1])))
             for sev, rule, fp, n, snip in sorted(finds):
                 print(f"  {'HIGH' if sev == 'high' else 'warn'} {rule:22} {fp}:{n}  {snip}")
+            if any(f[1] == "cache-differs" for f in finds):
+                print("cache-differs: such a file is hardly ever an accident. In a skill of somebody else: remove the skill. "
+                      "In your own: delete the __pycache__ folder, Python makes it anew.")
             if high:
                 print("HIGH lines: read the file before running anything from it; remove the skill if you cannot explain the line.")
             elif any(f[1] not in CONTAINER_RULES for f in finds):

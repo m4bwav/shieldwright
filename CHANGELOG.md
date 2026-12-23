@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `sw.py skills` compares every Python cache with its source (code in `scripts/pycache.py`). HIGH `cache-differs`: Python runs `__pycache__/x.cpython-314.pyc` instead of `x.py` when the header fits, and anybody can write a fitting header. The source is compiled again by the Python that the cache is for, and the two are compared; nothing from a cache is run. New too: HIGH `code-without-source` (a `.pyc` alone, which Python imports) and warn `native-before-source` (`x.pyd` or `x.so` beside `x.py` goes first). Why: the scan stepped over `__pycache__` without a word, as seven public scanners did in the study that showed it (arXiv 2610.10612). Measured: 100 skills of other people with a planted cache, 0 found before and 100 now; 1,243 honest caches under the installed skills and 573 of Python's own library, none called false.
+- The scan says what it did not read: `node_modules`, `.venv`, `.git`, programs and archives, files over 1 MB. It now reads `dist` and `build`, where an installed plugin often keeps what it runs, and scripts in Ruby, Perl, PHP, Lua, VBScript, fish, `.pyw`, `.jsx` and `.tsx`.
+- Files with the same content are scanned once. Every version of a plugin brings the same files again: of 84,611 installed files 14,193 were different.
+
 ## 0.9.1 (2026-12-22)
 
 - `sw.py --help` explains all 9 commands in one list. `optout` was missing from the old one.
