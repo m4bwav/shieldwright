@@ -22,6 +22,7 @@ MEANT = {"tool": "tools", "allowedtools": "tools", "restrictedtools": "disallowe
 # Folders of products with fields of their own. `allowedTools` is right for Kiro, `allowed-tools` for Devin.
 ELSEWHERE = {"kiro", "devin", "grok", "cursor", "opencode", "gemini", "windsurf", "qwen", "factory", "codex"}
 NOT_FROM_A_PLUGIN = ("permissionMode", "hooks")
+LONG = 3000         # characters of a line that are read; the patterns are slow on endless ones
 WRITERS = {"write", "edit", "multiedit", "notebookedit", "editfiles", "createfile", "createfiles"}
 SHELLS = {"bash", "powershell", "shell", "execute", "monitor", "repl", "runcommands", "runinterminal", "runtask", "runtasks"}
 
@@ -49,18 +50,16 @@ def fields(text):
     if end is None:
         return None, text, 1
     out, name = {}, None
-    for n, line in enumerate(lines[1:end], 2):
+    for n, line in enumerate((x[:LONG] for x in lines[1:end]), 2):
         m = re.match(r"([A-Za-z][\w-]*)\s*:(?:\s+(.*)|$)", line)
         if m:
             name, value = m.group(1), re.sub(r"\s+#.*$", "", m.group(2) or "").strip()
             out[name] = (items(value) if value.startswith("[") else value.strip("\"'"), n)
-        elif name and line.strip():
+        elif name and line.strip() and len(out[name][0]) < LONG:
             old, at = out[name]
             entry = re.match(r"\s*-\s+(.*)$", line)
-            if entry and (old == "" or isinstance(old, list)):
-                out[name] = ((old or []) + [entry.group(1).strip().strip("\"'")], at)
-            elif isinstance(old, list):
-                out[name] = (old + items(line), at)
+            if isinstance(old, list) or entry and old == "":
+                out[name] = ((old or []) + ([entry.group(1).strip().strip("\"'")] if entry else items(line)), at)
             else:
                 out[name] = ((old + " " + line.strip()).strip(), at)
     return out, "\n".join(lines[end + 1:]), end + 2
@@ -89,9 +88,8 @@ def toml_fields(text):
 
 def items(value):
     """The entries of a list of tools: `Read, Bash(git diff *), Agent(a, b)` has three."""
-    if isinstance(value, list):
-        return [y for x in value for y in items(x)]
-    return [x.strip().strip("\"'") for x in re.findall(r"(?:[^,()\[\]]|\([^)]*\))+", value) if x.strip().strip("\"'")]
+    found = value if isinstance(value, list) else re.findall(r"(?:[^,()\[\]]|\([^)]*\))+", value)
+    return [x.strip().strip("\"'") for x in found if x.strip().strip("\"'")]
 
 
 def promise(description, body, start):
@@ -102,7 +100,7 @@ def promise(description, body, start):
             fence = not fence
         if n and (fence or line.startswith("#")):
             continue
-        for sentence in re.split(r"(?<=[.!?;])\s+", line[:5000]):
+        for sentence in re.split(r"(?<=[.!?;])\s+", line[:LONG]):
             if SAYS.search(sentence) and not sentence.endswith(":") and not LATER.search(sentence):      # with ":" at its end it heads a list of commands
                 return n, " ".join(sentence.split())
     return None
@@ -110,10 +108,8 @@ def promise(description, body, start):
 
 def in_plugin(path):
     """The folder of the plugin that brings this agent (it holds agents/ and .claude-plugin/plugin.json), or None."""
-    d = os.path.dirname(os.path.abspath(path))
-    while os.path.basename(d).lower() != "agents":
-        if d == os.path.dirname(d):
-            return None
+    d = os.path.abspath(path)
+    while os.path.basename(d).lower() != "agents" and d != os.path.dirname(d):
         d = os.path.dirname(d)
     d = os.path.dirname(d)
     return d if os.path.isfile(os.path.join(d, ".claude-plugin", "plugin.json")) else None
@@ -210,9 +206,9 @@ def check(path, text):
     return who, sorted(out, key=lambda x: x[1])
 
 
+PARENT = "Codex: start the parent session itself read-only (sandbox_mode in config.toml or --sandbox read-only) when an agent must not write."
 REMEDY = {
-    ("Codex", "setting-not-read"): "Codex: start the parent session itself read-only (sandbox_mode in config.toml or --sandbox read-only) when an agent must not write.",
-    ("Codex", "only-words"): "Codex: start the parent session itself read-only (sandbox_mode in config.toml or --sandbox read-only) when an agent must not write.",
+    ("Codex", "setting-not-read"): PARENT, ("Codex", "only-words"): PARENT,
     ("Claude Code", "only-words"): "Claude Code: `tools: Read, Grep, Glob` is a limit that holds. An agent that needs Bash can write; a PreToolUse hook can check its commands.",
     ("Claude Code", "setting-not-read"): "Claude Code: give the field its right name; copy a plugin's agent to ~/.claude/agents if it needs hooks or permissionMode.",
     ("Claude Code", "takes-whole-tool"): "Claude Code: to forbid one command, put the rule into permissions.deny of the settings.",
@@ -238,20 +234,16 @@ def agent_files(root):
 
 def report(paths, as_json=False):
     """Print the findings; 1 when there are any."""
-    count, finds, unread, seen = {}, [], [], set()
-    for fp in newest([f for p in paths for f in agent_files(p)]):
+    count, finds, unread = {}, [], []
+    for fp in newest(list({os.path.realpath(f): f for p in paths for f in agent_files(p)}.values())):
         try:
             if os.path.getsize(fp) > LIMIT:
-                unread.append(fp)
-                continue
+                raise OSError("too long")
             with open(fp, encoding="utf-8", errors="replace") as f:
                 text = f.read()
         except OSError:
             unread.append(fp)
             continue
-        if os.path.realpath(fp) in seen:
-            continue
-        seen.add(os.path.realpath(fp))
         who, some = check(fp, text)
         if who:
             count[who] = count.get(who, 0) + 1

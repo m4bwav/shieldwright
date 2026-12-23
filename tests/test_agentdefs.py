@@ -2,12 +2,7 @@
 
 harvestwright: voltagent-awesome-codex-subagents https://github.com/VoltAgent/awesome-codex-subagents tier - 2026-12-23
 """
-import json
-import os
-import subprocess
-import sys
-import tempfile
-import unittest
+import json, os, subprocess, sys, tempfile, unittest
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "shieldwright", "scripts")
 sys.path.insert(0, SCRIPTS)
@@ -32,8 +27,6 @@ class Codex(unittest.TestCase):
     def test_words_alone(self):
         self.assertEqual(rules(TOML % ("", "Explore.\nDo not edit files."), "r.toml"), [("only-words", 5)])
         self.assertEqual(rules(TOML % ("", "sandbox_mode = 1"), "r.toml"), [])           # inside the text it is no setting
-
-    def test_other_toml(self):
         self.assertEqual(agentdefs.check("pyproject.toml", '[project]\nname = "x"\n'), (None, []))
 
 
@@ -100,7 +93,8 @@ class CommandLine(unittest.TestCase):
     def test_exit_codes(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(self.run_it(d).returncode, 0)
-            for name, text in (("empty.md", ""), ("open.md", "---\nname: x\n"), ("odd.md", "---\n: :\n- x\n---\n"), ("bad.toml", 'a = """\n')):
+            for name, text in (("empty.md", ""), ("open.md", "---\nname: x\n"), ("odd.md", "---\n: :\n- x\n---\n"), ("bad.toml", 'a = """\n'),
+                               ("long.md", md("tools: " + "(" * 200000, "never a or " * 20000))):
                 with open(os.path.join(d, name), "w") as f:
                     f.write(text)
             self.assertEqual(self.run_it(d).returncode, 0)
