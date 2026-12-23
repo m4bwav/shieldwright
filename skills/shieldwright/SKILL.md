@@ -15,14 +15,14 @@ Keep one person's code, accounts, machines and family safe, and walk them throug
 4. **The owner runs destructive steps.** `git filter-repo`, force-push, revoking tokens, wiping a device and changing account settings are printed as commands or steps; the agent runs one only on explicit go-ahead in this conversation.
 5. **Unavailable is not off.** A GitHub feature that needs a paid plan is reported as unavailable, never as switched off.
 
-`SW` below means `python "<this folder>/scripts/sw.py"` (stdlib, Python 3.9+). Exit 1 means findings; for `gh` that is any line marked WARN (alert features off, open alerts, write-default workflow token).
+`SW` below means `python "<this folder>/scripts/sw.py"` (stdlib, Python 3.9+). Exit 1 means findings; for `gh` that is any line marked WARN (alert features off, open alerts, write-default workflow token, others who can push to an unprotected default branch, an idle deploy key that can write).
 
 ## Routes
 
 | Ask | Do | Reference |
 |---|---|---|
 | leaked key, secret in a commit, scan my repo | `SW repo PATH`, then rotate and scrub. A `client-env-secret` line names a credential behind a front-end public prefix (`VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` and the like): the build ships it to every visitor, so it needs a server, not a scrub | [repo-leak](references/repo-leak.md) |
-| audit my repos' security settings | `SW gh OWNER/REPO` or `SW gh OWNER` | [repo-leak](references/repo-leak.md) |
+| audit my repos' security settings, who has access to my repo | `SW gh OWNER/REPO` or `SW gh OWNER`; ask the owner about each name it lists | [repo-leak](references/repo-leak.md) |
 | accounts, passwords, 2FA, password manager | checklist; per-account answers on an askwright page | [accounts](references/accounts.md) |
 | is my PC secure | `SW device` | [device](references/device.md) |
 | was this password breached | `SW pwned` (the user types it, not the agent) | [accounts](references/accounts.md) |

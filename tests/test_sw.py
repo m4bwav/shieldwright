@@ -99,7 +99,7 @@ class Gh(unittest.TestCase):
             "repos/o/r/actions/permissions/workflow": (200, {"default_workflow_permissions": "write"}, ""),
             "repos/o/r/actions/permissions": (200, {"sha_pinning_required": False}, ""),
         }
-        r = sw.audit_repo("o/r", api=lambda ep: answers[ep])
+        r = sw.audit_repo("o/r", api=lambda ep: answers.get(ep, (404, {}, "Not Found")))
         self.assertEqual(r["dependabot_alerts"]["state"], "on (1 open)")
         self.assertEqual(r["secret_scanning"]["state"], "off")
         self.assertEqual(r["branch_protection"]["state"], "unavailable")

@@ -27,9 +27,14 @@ Checked 2026-11-21 against GitHub's "Removing sensitive data from a repository" 
 8. Prevent: a gitleaks pre-commit hook, `.env` in `.gitignore`.
 
 ## Settings audit (`SW gh`)
-Reports per repo: vulnerability alerts, Dependabot alerts (open count), secret scanning, branch protection, rulesets, default workflow token permission (warn on write), SHA pinning required.
+Reports per repo: vulnerability alerts, Dependabot alerts (open count), secret scanning, branch protection, rulesets, default workflow token permission (warn on write), SHA pinning required, and who besides the owner can change the repository.
 - Free private repos: secret scanning and branch protection come back unavailable (need a paid plan or a public repo). Say so; do not tell the user to switch them on.
 - Dependabot alerts "off" on an old repo may be GitHub's doing: since 2026-12-08 it turns them off after a year without activity and archives the open ones. Off is not zero; any push, or the setting, brings them back.
 - `branch_protection none`: no classic rule on the default branch; check the `rulesets` line before calling it open.
 - Off but available: vulnerability alerts and Dependabot alerts (Settings, Code security), workflow token (Settings, Actions, General, read-only).
 - Status code alone cannot tell off from unavailable; sw.py reads the message text.
+- `can_push`, `open_invitations`, `deploy_keys` name the people, the invitations still waiting and the number of keys. Read them out and ask which ones still belong: only the owner knows. On a repository owned by a personal account every collaborator can push, publish releases and merge; read-only does not exist there (GitHub's permission page, 2026-12-23).
+  - WARN on `can_push`: somebody else can push and the default branch, which could have a rule, has none, so they can also rewrite or delete its history. Fix: a ruleset, or remove the person (Settings, Collaborators). A disabled ruleset or one for tags does not count as a rule. An active branch ruleset does, whatever it restricts, so open it once.
+  - WARN on `deploy_keys`: a key that can write was not used for 180 days (our threshold, not GitHub's). Such a key belongs to a machine, not to a person, and keeps working after that person is removed. Delete it under Settings, Deploy keys.
+  - `unknown` is not nobody: listing people needs push access, invitations and keys need admin. The same goes for `access not known for N` (GitHub gave neither a permission nor a standard role) and for `first 100 read, there may be more` (one page is read). Look those up in Settings.
+  - Cancel an invitation: `gh api -X DELETE repos/OWNER/REPO/invitations/ID` (the owner runs it).
