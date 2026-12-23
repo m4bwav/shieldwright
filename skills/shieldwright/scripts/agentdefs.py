@@ -27,17 +27,20 @@ NOT = r"(?:do not|don['\u2019]t|never|must not|may not|cannot|can['\u2019]t|will
 VERB = r"(?:modif(?:y|ies|ying)|edit(?:s|ing)?|writ(?:e|es|ing)|chang(?:e|es|ing)|alter(?:s|ing)?|touch(?:es|ing)?|mak(?:e|es|ing)|creat(?:e|es|ing)|updat(?:e|es|ing)|delet(?:e|es|ing))"
 # What is not written has to be all of it. "Never write application code" is said by agents that write plans or tests.
 OBJECT = (r"(?:(?:any|the|your|its|their|all|existing|actual|user['\u2019]?s|source|project|repository|repo|local|workspace|direct|code|file)[ -]){0,4}"
-          r"(?:source|files?|codebase|repo(?:sitory)?|project|working tree|anything|changes|edits|modifications)\b"
-          r"(?![.-]\w| (?:history|names?|structure|format|state|board)\b| (?:to|in) (?:the |your |any )?(?!code|files?|source|repo|project|codebase|workspace)\w)")
+          r"(?:source|files?|codebase|repo(?:sitory)?|project|work(?:ing tree|space)|anything|changes|edits|modifications)\b"
+          r"(?![.-]\w| (?:history|names?|structure|format|state|board|director(?:y|ies)|folders?)\b| (?:to|in) (?:the |your |any )?(?!code|files?|source|repo|project|codebase|workspace)\w)")
 PROMISE = re.compile(
     rf"(?i)(?<![\w-])(?:{NOT} (?:ever |directly |attempt to |try to )?(?:\w+(?: \w+){{0,2}}(?:,? (?:or|and|nor) |, )){{0,4}}{VERB} {OBJECT}"
-    rf"|(?:{NOT} (?:ever |directly )?(?:\w+(?: \w+){{0,2}} or )?(?:modify|edit|change|alter|touch)(?:,? or \w+)* (?:any |the |your |their )?(?:source )?code\b)"
+    rf"|(?:{NOT} (?:ever |directly )?(?:\w+(?: \w+){{0,2}} or )?(?:modif(?:y|ies)|edits?|changes?|alters?|touch(?:es)?)(?:,? or \w+)* (?:any |the |your |their )?(?:source )?code\b)"
+    r"|\bonly reads?(?=\W*$|[.;,:])|\bwrites? nothing\b"
     r"|no (?:direct |code |file |source ){0,2}(?:editing|edits|modifications?|writes|changes)\b(?! (?:to|in|of|for|needed|required|detected|found|since)\b))")
 # "Read-only" said of the agent itself: at the start of a sentence, or after "you are", "this agent is", "strictly".
 LABEL = re.compile(
-    r"(?i)(?:^(?:\W|\d+[.)])*|\b(?:you are|you're|you operate|agent is|subagent is|reviewer is|it is|strictly|purely|fully) (?:an? |in |strictly |fully )*)read[- ]only(?![\w-])"
+    r"(?i)(?:^(?:\W|\d+[.)])*(?:(?:an?|strict(?:ly)?|restricted|fast|dedicated|independent|autonomous|specialized|expert) )*|\b(?:you are|you're|you operate|agent is|subagent is|reviewer is|it is|strictly|purely|fully) (?:an? |in |strictly |fully )*)read[- ]only(?![\w-])"
     r"(?=\W*$|\W*[.:;,\u2014\u2013(]|\*\*| - | (?:agent|sub-?agent|reviewer|auditor|analyst|explorer|investigat\w+|audit|analysis|review|role|mode|by design|specialist|scout|"
-    r"advisor|researcher|codebase|code|security|and)\b)")
+    r"advisor|researcher|codebase|code|security|verifier|planner|and)\b)")
+# "Migrations never alter anything": not the agent.
+OTHERS = re.compile(r"(?i)\b(?!always|this|does|is|agents)\w{3,}s $")
 # "Unless the user asks", "until approved", "outside docs/": the agent is meant to write something, so its tools are no mistake.
 LATER = re.compile(r"(?i)\b(?:unless|until|before|without (?:\w+ ){0,3}(?:approval|permission|confirm\w*|consent|showing|asking|reading|tests?)|except|only (?:if|when|after|to)|"
                    r"directly (?:to|on)|outside|other|beyond|besides|merely|just because|that (?:could|would|might|are|is)|not (?:requested|asked|listed|related|in scope)|"
@@ -110,19 +113,30 @@ def promise(description, body, start):
         for sentence in re.split(r"(?<=[.!?;])\s+", line[:5000]):
             if sentence.endswith(":"):              # the head of a list: a mode, a phase, a kind of command
                 continue
-            if (PROMISE.search(sentence) or not line.startswith("#") and LABEL.search(sentence)) and not LATER.search(sentence):
+            m = PROMISE.search(sentence)
+            if (m and not OTHERS.search(sentence[:m.start()]) or not line.startswith("#") and LABEL.search(sentence)) and not LATER.search(sentence):
                 return n, " ".join(sentence.split())
     return None
 
 
 def in_plugin(path):
-    """True for an agent that a plugin brings: a folder above it holds .claude-plugin/plugin.json."""
+    """The folder of the plugin that brings this agent (it holds .claude-plugin/plugin.json), or None."""
     d = os.path.dirname(os.path.abspath(path))
     for _ in range(5):
         if os.path.isfile(os.path.join(d, ".claude-plugin", "plugin.json")):
-            return True
+            return d
         d = os.path.dirname(d)
-    return False
+    return None
+
+
+def shell_hook(plugin):
+    """True when the plugin's own hooks look at shell commands before they run. What they let through is for the reader to see."""
+    try:
+        with open(os.path.join(plugin, "hooks", "hooks.json"), encoding="utf-8") as f:
+            entries = json.load(f)["hooks"]["PreToolUse"]
+        return any(re.search(r"Bash|^\*?$", str(x.get("matcher", ""))) for x in entries)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def product(path, head):
@@ -151,7 +165,7 @@ def ways_to_write(who, head, plugin):
     has = set(names)
     if who == "Copilot" and head.get("tools", ("x", 0))[0] == []:
         return []                               # `tools: []` takes every tool away
-    hooked = who == "Claude Code" and not plugin and "PreToolUse" in str(head.get("hooks", ("", 0))[0])
+    hooked = who == "Claude Code" and (shell_hook(plugin) if plugin else "PreToolUse" in str(head.get("hooks", ("", 0))[0]))
     out = []
     if not given:
         left = [] if {"write", "edit"} <= denied else ["Write and Edit"]
@@ -176,7 +190,7 @@ def check(path, text):
     who = product(path, head) if head else None
     if not who:
         return None, []
-    out, plugin = [], who == "Claude Code" and in_plugin(path)
+    out, plugin = [], in_plugin(path) if who == "Claude Code" else None
     if who == "Codex":
         for name in ("sandbox_mode", "approval_policy"):
             if name in head:
