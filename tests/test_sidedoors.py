@@ -19,7 +19,7 @@ LETS = {                                        # rule: (kind, the command that 
 CLOSED = """Bash(git status) Bash(git status *) Bash(git commit -m *) Bash(git push origin *) Bash(git branch *) Bash(npm test) Bash(npm run test:*) Bash(python script.py *)
 Bash(python -u script.py *) Bash(python -m pytest_x *) Bash(node --version *) Bash(make --version *) Bash(ls *) Bash(cat:*) Bash(git log && git show *) Read(**) WebFetch(domain:x.org)
 Bash(./deploy.sh *) Bash(bin/test *) Bash(docker run image *) Bash(git config --get *) Bash(ssh host ls *) Bash(git add *)
-Bash(command -v *) Bash(zsh -n *) PowerShell(sort *)"""
+Bash(command -v *) Bash(zsh -n *) PowerShell(sort *) Bash(ruby -c *) Bash(php -l:*)"""
 # Words of the table -> what the command needs besides the way out. Everything runs in a folder of its own that holds a repository.
 TRY = {"git log": "", "git show": "", "git diff": "HEAD~1", "git reflog": "", "git shortlog": "HEAD", "git blame": "f", "git rev-list": "HEAD", "git stash list": "", "git fetch": "",
        "git pull": "", "git ls-remote": "", "git push": "", "git rebase": "", "git grep": "", "git difftool": "", "sort": "f", "uniq": "", "awk": "f", "sed": "f", "tar": "-cf t.x f",
@@ -35,7 +35,7 @@ class SideDoors(unittest.TestCase):
 
     def test_closed_rules(self):
         rules = [r for line in CLOSED.splitlines() for r in line.replace(") ", ")\n").splitlines()]
-        self.assertEqual(len(rules), 26)
+        self.assertEqual(len(rules), 28)
         for rule in rules:
             with self.subTest(rule=rule):
                 self.assertIsNone(s.through(rule))

@@ -517,6 +517,8 @@ SKILL_RULES = [
     ("high", "quarantine-strip", re.compile(r"\bxattr\s+-(?:c|d\s+com\.apple\.quarantine|rc)\b")),
     ("high", "password-archive", re.compile(r"(?:\bunzip\s+-P\s|\b7z\s+x\b[^\n]*\s-p\S|\bExpand-Archive\b[^\n]*-Password)")),
     ("high", "secret-exfil", re.compile(r"(?i)(?:curl|wget|Invoke-WebRequest|iwr|requests\.post)[^\n]{0,160}(?:\.env\b|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|login\.keychain)")),
+    # `python x.pyc` runs code that nobody can read, also from a __pycache__ whose source is gone. (harvestwright: 2610.10612 https://arxiv.org/abs/2610.10612 tier - 2026-12-23)
+    ("high", "runs-compiled-python", re.compile(r"(?i)(?<![\w.-])py(?:thon)?[\d.]*w?(?:\.exe)?[\"']?(?:\s+-[XW]\s+[^\s-]\S*|\s+-(?!m\b|c\b)[\w.=-]+)*\s+[\"']?[^\s\"'|;&<>]*[\w})]\.py[co]\b|\brun_path\([^)\n]*\.py[co]\b")),
     ("warn", "fetch-and-run", re.compile("(?i)" + _FETCH_RUN)),
     ("warn", "fetch-and-run", _PIPED_RUN),
     ("high", "base64-to-shell", _DECODED_RUN),

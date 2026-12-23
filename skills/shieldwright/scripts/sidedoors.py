@@ -21,6 +21,7 @@ conda run, mise exec, devbox run, direnv exec, docker run, docker exec, docker c
 podman exec, kubectl exec, bundle exec, composer exec, rustup run, git bisect run, git submodule foreach, python -m, go run"""
 CODE = {"python": "-c", "node": "-e -p --eval --print", "bun": "-e --eval", "perl": "-e -E", "ruby": "-e", "php": "-r", "lua": "-e", "tsx": "-e", "ts-node": "-e",
         "rscript": "-e", "osascript": "-e"}
+CHECKS = {"ruby": "-c", "php": "-l", **dict.fromkeys(SHELLS, "-n")}       # with this option it only checks the syntax
 CODE = {k: v.split() for k, v in CODE.items()} | {k: ["-c", "-Command"] for k in SHELLS} | {"cmd": ["/c", "/k"]}
 
 # The star stands where the program takes a command, a script or a package: words of the rule | what fits in there | what it does
@@ -217,7 +218,7 @@ def door(rule):
             return None if shut else ("door", words, *DOORS[key])
     if rest[0] in CODE:
         flags, more, shell = CODE[rest[0]], rest[1:], rest[0] in SHELLS
-        if shell and more[:1] == ["-n"]:        # only checks a script; the way out of bash and sh stands in DOORS
+        if more[:1] == [CHECKS.get(rest[0])]:   # the way out of bash and sh stands in DOORS
             return None
         given = next((i for i, w in enumerate(more) if w in flags), None)
         if given is None and (inside or _options(more, rest[:1]) < len(more) or more[:1] in (["-V"], ["-h"]) or more[:1] == ["-v"] and not shell and rest[0] != "python"):

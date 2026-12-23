@@ -76,14 +76,14 @@ class Folder(unittest.TestCase):
         p.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8", "surrogatepass"))
         return p
 
-    def plant(self, name, source, other, mode=None, level=-1, body=None):
+    def plant(self, name, source, other, mode=None, level=-1, body=None, flags=0):
         """name with this source, and a cache that Python takes for its own but that was compiled from `other`."""
         p = self.file(name, source)
         cache = Path(importlib.util.cache_from_source(str(p), optimization="" if level < 1 else level))
         cache.parent.mkdir(exist_ok=True)
         body = marshal.dumps(compile(other, str(p), "exec", dont_inherit=True, optimize=max(level, 0))) if body is None else body
         st = p.stat()
-        head = (struct.pack("<III", 0, int(st.st_mtime) & 0xFFFFFFFF, st.st_size & 0xFFFFFFFF) if mode is None else
+        head = (struct.pack("<III", flags, int(st.st_mtime) & 0xFFFFFFFF, st.st_size & 0xFFFFFFFF) if mode is None else
                 struct.pack("<I", 3 if mode == CHECKED else 1) + (importlib.util.source_hash(p.read_bytes()) if mode == CHECKED else bytes(8)))
         cache.write_bytes(importlib.util.MAGIC_NUMBER + head + body)
         return cache
@@ -127,14 +127,38 @@ class Trap(Folder):
                               ("try:\n    a()\nexcept E:\n    b()\n", "try:\n    a()\nexcept F:\n    b()\n"), ("class A:\n    def f(self): 1\n", "class B:\n    def f(self): 1\n")):
             with self.subTest(source=source):
                 self.plant("m.py", source, other)
-                self.assertEqual([f[1] for f in self.look()[0]], ["cache-differs"])
+                self.assertIn([f[1] for f in self.look()[0]], (["cache-differs"], ["cache-steps-differ"]))
                 self.plant("m.py", source, source)
                 self.assertEqual(self.look(), ([], {"the same as its source": 1}))
 
+    def test_other_names_and_texts_are_high_and_other_steps_alone_a_warning(self):
+        """Python 3.13.15 compiles half of all modules to other steps than 3.13.0 did, never to other names or texts."""
+        for source, other, want in (("if x < 1: y()\n", "if x > 1: y()\n", ("warn", "cache-steps-differ")), ("def f(a):\n    if a: g()\n", "def f(a):\n    if not a: g()\n", ("warn", "cache-steps-differ")),
+                                    ("x = 5000\n", "x = 6000\n", ("warn", "cache-steps-differ")), ("x = 'aa'\n", "x = 'ab'\n", ("high", "cache-differs")), ("def f(a): return a\n", "def f(a): return b\n", ("high", "cache-differs")),
+                                    ("def f(a, b=1): pass\n", "def f(a, *, b=1): pass\n", ("high", "cache-differs")), ("f()\n", "f()\ndef g(): pass\n", ("high", "cache-differs"))):
+            with self.subTest(source=source):
+                self.plant("m.py", source, other)
+                self.assertEqual([f[:2] for f in self.look()[0]], [want])
+
+    def test_a_number_that_nothing_uses_is_no_other_text(self):
+        code = compile(SOURCE, "", "exec")
+        for more, want in (((None, 7, True), "cache-steps-differ"), (("text",), "cache-differs"), (((1, 2),), "cache-differs")):
+            with self.subTest(more=more):
+                self.plant("m.py", SOURCE, "", body=marshal.dumps(code.replace(co_consts=code.co_consts + more)))
+                self.assertEqual([f[1] for f in self.look()[0]], [want])
+
+    def test_the_second_flag_alone_is_a_time_for_python(self):
+        cache = self.plant("scripts/helper.py", SOURCE, OTHER, flags=2)
+        r = subprocess.run([sys.executable, "-B", "-c", "import helper; print(helper.f())"], cwd=self.dir / "scripts", capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "the cache!", r.stderr)
+        self.assertEqual(self.look()[0], [("high", "cache-differs", cache.relative_to(self.dir).as_posix())])
+
     def test_a_cache_that_cannot_be_read_or_has_a_source_that_does_not_compile(self):
-        good = marshal.dumps(compile(SOURCE, "", "exec"))
+        good, bent = marshal.dumps(compile(SOURCE, "", "exec")), marshal.dumps(compile("X = 987654", "", "exec"))
+        at = bent.index(struct.pack("<i", 987654))
+        bent = bent[:at - 3] + b"N" + bent[at + 5:]                 # its constants are None and no tuple
         for source, body in ((SOURCE, b""), (SOURCE, good[:-9]), (SOURCE, b"\xff" * 40), (SOURCE, b"(\xff\xff\xff\x7f"), (SOURCE, b")\x01" * 5000 + b"N"), (SOURCE, b"r\x00\x00\x00\x00"),
-                             ("def f(:\n", good), ("x = '\x00'\n", good)):
+                             (SOURCE, b"N"), (SOURCE, bent), ("def f(:\n", good), ("x = '\x00'\n", good)):
             with self.subTest(body=body[:20]):
                 self.plant("m.py", source, "", body=body)
                 self.assertEqual([f[1] for f in self.look()[0]], ["cache-differs"])
@@ -152,6 +176,13 @@ class Trap(Folder):
                                  ("high", "code-without-source", "lib/tool.pyc")])
         self.assertEqual(count, {"beside its source, which Python prefers": 1})
 
+
+    def test_a_compiled_file_that_is_started_by_name(self):
+        for text, want in (("Run `python scripts/__pycache__/tool.cpython-314.pyc --all` first.", 1), ("py -3.14 tool.pyc", 1), ('"C:/Python/python.exe" -B "lib/tool.pyc"', 1),
+                           ("python3 -O ${SKILL_DIR}/tool.pyo", 1), ("runpy.run_path('lib/tool.pyc')", 1), ("Python writes .pyc files", 0), ("python tool.py makes tool.pyc", 0),
+                           ("python -m compileall . and then look for x.pyc", 0), ("rm -f x.pyc; python x.py", 0), ("ignore *.pyc", 0), ("python -c 'x' y.pyc", 0)):
+            with self.subTest(text=text):
+                self.assertEqual([f[:2] for f in sw.scan_skill_text(text, "SKILL.md")], [("high", "runs-compiled-python")] * want)
 
     def test_a_linked_cache_folder_and_a_pyw_source(self):
         cache = self.plant("w/tool.pyw", SOURCE, OTHER, UNCHECKED)
@@ -191,12 +222,12 @@ class Honest(Folder):
         self.file("edited.py", SOURCE + "# more\n")
         good = old.read_bytes()
         cache = self.dir / "__pycache__"
-        for name, data in (("m.cpython-3%d.pyc" % MINE, struct.pack("<H", 3999) + good[2:]), ("m.cpython-3%d.opt-1.pyc" % MINE, b"short"), ("m.cpython-36.pyc", good),
+        for name, data in (("m.cpython-3%d.pyc" % MINE, struct.pack("<H", 3999) + good[2:]), ("m.cpython-3%d.opt-1.pyc" % MINE, b"short"), ("m.cpython-39.pyc", good),
                            ("m.cpython-3%d-pytest-9.1.1.pyc" % MINE, good), ("m.pypy310.pyc", good), ("gone.cpython-314.pyc", good), ("odd.pyc", good)):
             (cache / name).write_bytes(data)
         self.file("m.py", SOURCE)
         self.assertEqual(self.look(), ([], {"older than its source, so Python makes it anew": 2, "not a cache that Python would take": 3, "made by another program than Python": 2,
-                                            "without a source, so Python does not take it": 2}))
+                                            "without a source, so no import takes it": 2}))
 
     def test_a_python_that_is_not_here(self):
         minor = 8 if MINE != 8 else 9
@@ -210,6 +241,33 @@ class Honest(Folder):
         self.addCleanup(setattr, pycache, "python_for", keep)
         finds, count = self.look()
         self.assertEqual(([f[:2] for f in finds], count), ([("warn", "cache-never-checked")], {"for Python 3.%d, which is not here" % minor: 2}))
+
+    def test_a_python_newer_than_the_table(self):
+        for mode in (None, UNCHECKED):
+            cache = self.plant("m%s.py" % (mode or ""), SOURCE, OTHER, mode)
+            cache.with_name(cache.name.replace("cpython-3%d" % MINE, "cpython-399")).write_bytes(struct.pack("<H", 39900) + cache.read_bytes()[2:])
+            cache.unlink()
+        finds, count = self.look()
+        self.assertEqual(([f[:2] for f in finds], count), ([("warn", "cache-never-checked")], {"for Python 3.99, which this check does not know": 2}))
+
+    def test_another_python_counts_the_hash_of_a_source_in_its_own_way(self):
+        others = [m for m in pycache.MAGIC.values() if m != MINE and pycache.python_for(m)]
+        if not others:
+            self.skipTest("one Python only")
+        for minor in others:
+            with self.subTest(minor=minor):
+                shutil.rmtree(self.dir / "__pycache__", True)
+                self.file("tool.py", OTHER)
+                make = "import py_compile, sys; py_compile.compile(sys.argv[1], doraise=True, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)"
+                subprocess.run(pycache.python_for(minor) + ["-c", make, str(self.dir / "tool.py")], check=True)
+                cache = self.dir / ("__pycache__/tool.cpython-3%d.pyc" % minor)
+                body = cache.read_bytes()[16:]
+                self.assertEqual(self.look(), ([], {"the same as its source": 1}))
+                self.file("tool.py", SOURCE)                    # an edit: Python sees by the hash that the cache is old
+                self.assertEqual(self.look(), ([], {"older than its source, so Python makes it anew": 1}))
+                subprocess.run(pycache.python_for(minor) + ["-c", make, str(self.dir / "tool.py")], check=True)
+                cache.write_bytes(cache.read_bytes()[:16] + body)
+                self.assertEqual([f[1] for f in self.look()[0]], ["cache-differs"])
 
     def test_another_python_compares_its_own(self):
         others = [m for m in pycache.MAGIC.values() if m != MINE and pycache.python_for(m)]
@@ -230,6 +288,26 @@ class Honest(Folder):
 
     def test_the_magic_numbers(self):
         self.assertEqual(pycache.MAGIC.get(int.from_bytes(importlib.util.MAGIC_NUMBER[:2], "little")), MINE)
+
+
+class Hostile(Folder):
+    def test_sixty_pairs_of_references_do_not_stop_the_scan(self):
+        pairs = b"\xa9\x02NN" + b"".join(b"\xa9\x02" + (b"r" + struct.pack("<i", i)) * 2 for i in range(60))
+        self.plant("m.py", SOURCE, "", body=b"(" + struct.pack("<i", 62) + pairs + b">" + struct.pack("<i", 1) + b"r" + struct.pack("<i", 60))
+        self.assertEqual([f[1] for f in self.look()[0]], ["cache-differs"])
+
+    def test_a_source_that_stops_the_compiler_or_brings_it_down(self):
+        p, build = str(self.file("m.py", SOURCE)), pycache.Compiler([sys.executable])
+        self.addCleanup(build.close)
+        good = build(p, 0)
+        self.assertEqual((good[0], good[1][:1] != "!"), (importlib.util.source_hash(SOURCE.encode()).hex(), True))
+        keep = pycache.COMPILE, pycache.WAIT
+        self.addCleanup(lambda: (setattr(pycache, "COMPILE", keep[0]), setattr(pycache, "WAIT", keep[1])))
+        for pycache.COMPILE, pycache.WAIT in (("import os; os._exit(3)", 60), ("import time; time.sleep(60)", 0.5)):
+            build.close()
+            self.assertEqual(build(p, 0)[1][:1], "!")
+            pycache.COMPILE, pycache.WAIT = keep
+            self.assertEqual(build(p, 0), good)                 # the next source is not blamed
 
 
 class Reader(unittest.TestCase):
