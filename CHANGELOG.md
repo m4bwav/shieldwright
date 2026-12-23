@@ -1,5 +1,7 @@
 # Changelog
 
+Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
+
 ## 0.9.1 (2026-12-22)
 
 - `sw.py --help` explains all 9 commands in one list. `optout` was missing from the old one.
