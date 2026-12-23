@@ -33,9 +33,12 @@ _PLACEHOLDER = re.compile(r"(?i)(?:.*[^a-z0-9])?(?:your\w*|my(?:org|repo|app|pro
                           r"|some-[\w-]+|(?:(?:the|a|an|this|new|other|any)-)?(?:org|owner|user|username|company|scope|packages?|pkg|name|repo|repository|project|module|library|lib|tool|"
                           r"author|plugin)(?:-(?:name|a|b|x|\d+))*")
 _STAND_IN_HOST = re.compile(r"(?:your|my|example|sample|some|test|dummy|fake|internal)[\w-]*|api|app|site|website|service|server|host|domain|company|partner|customer|client|"
-                            r"acme|contoso|fabrikam|foo|bar|baz|evil|attacker|malicious|corp|org|vendor")
+                            r"[a-z]|acme|contoso|fabrikam|foo|bar|baz|evil|attacker|malicious|corp|org|vendor")
 # What may stand in front of a launcher when the line is a command and no sentence: a prompt, a wrapper, a label, a call in a script.
-_BEFORE = re.compile(r"\W*|\d+\.|sudo|doas|env|time|exec|cmd(?:\.exe)?|/c|RUN|CMD|-m|uv|(?:\S*/)?py(?:thon)?[\d.]*(?:\.exe)?|\w+=\S*|\S+:|[\w.]*(?:run|call|output|popen|system|spawn|spawnSync|execSync)", re.I)
+_BEFORE = re.compile(r"\W*|\d+\.|sudo|doas|env|time|exec|cmd(?:\.exe)?|/c|RUN|CMD|-m|uv|(?:\S*/)?py(?:thon)?[\d.]*(?:\.exe)?|\w+=\S*|\S+:|[\w.]*(?:run|call|output|popen|system|spawnSync|execSync)", re.I)
+# A sentence goes on behind the command: `pip install zeta from source and run it`. What follows is no name.
+_SENTENCE = set("""a an and are as at by does for from if in into is it its listed must needed of on once only or so that the then this to unless until via when which while will with
+you your""".split())
 _SHAPE = {"npm": re.compile(r"(?:@[a-z0-9~][a-z0-9_.~-]*/)?[a-z0-9~][a-z0-9_.~-]*"), "pypi": re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?"),
           "crates": re.compile(r"[A-Za-z][\w-]*"), "gems": re.compile(r"[A-Za-z0-9][\w.-]*")}
 _CONFIG = re.compile(r"""["']?command["']?\s*[:=]\s*["'](?:cmd["'],?\s*["']?args["']?\s*[:=]\s*\[\s*["']/c["'],\s*["'])?([\w./-]+)["']\s*,?\s*(?:["']?args["']?\s*[:=]\s*\[)?([^\]]{0,600})\]""")
@@ -52,7 +55,7 @@ def _code(text, kind):
     if kind == "source":
         for n, line in enumerate(text.splitlines(), 1):
             if _CALL.search(line):
-                yield n, " ".join(x for _, x in re.findall(r"""(["'`])(.*?)\1""", line)), True
+                yield n, " ".join(m[2] or "$" for m in re.finditer(r"""(["'`])(.*?)\1|(?<=,)\s*[^\s"'`,\])]+""", line)), True
         return
     prose = kind == "prose"
     fence, held, first = "", "", 0
@@ -104,6 +107,7 @@ def _from_command(words):
             if not all(_BEFORE.fullmatch(w) for w in words[:at]):
                 return
             rest, got, i = words[at + len(launcher):], [], 0
+            rest = rest[:next((n for n, w in enumerate(rest) if w.lower() in _SENTENCE), len(rest))]
             if any(w.split("=")[0] in _ELSEWHERE for w in rest):
                 return
             while i < len(rest):
@@ -192,7 +196,7 @@ def _domain(host):
     return ".".join(parts[-3 if len(parts) > 2 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "org", "net", "ac", "gov", "edu", "ne", "or") else -2:])
 
 
-def look_up(key, ask=status, dns=resolves, rdap=None):
+def look_up(key, ask=status, dns=resolves, rdap=None, command=True):
     """None when somebody has the name, else (severity, rule, what it means). Raises NoAnswer."""
     registry, name = key
     if registry == "pypi":
@@ -215,10 +219,10 @@ def look_up(key, ask=status, dns=resolves, rdap=None):
     elif registry == "gems":
         gone = ask(f"https://rubygems.org/api/v1/gems/{name}.json")[0] == 404
     elif registry == "github":
-        if ask(f"https://github.com/{name}")[0] != 404:
-            return None
         if ask(f"https://github.com/{name.split('/')[0]}")[0] == 404:
             return "high", "unclaimed-name", f"GitHub has no account {name.split('/')[0]}: whoever takes the name can publish {name}"
+        if not command or ask(f"https://github.com/{name}")[0] != 404:          # few questions: GitHub soon refuses them
+            return None
         return "warn", "missing-name", f"GitHub shows no {name}: deleted, renamed or private; only that account can fill it"
     else:
         if dns(name):
@@ -228,9 +232,9 @@ def look_up(key, ask=status, dns=resolves, rdap=None):
         base = servers.get(domain.rsplit(".", 1)[-1])
         if not base:
             raise NoAnswer("no public register for this ending")
-        if ask(f"{base.rstrip('/')}/domain/{domain}", "GET")[0] == 404:
+        if ask(f"{base.rstrip('/')}/domain/{domain}", "GET")[0] == 404 and not re.search(r"\.(?:gov|mil|edu|int)(?:\.|$)", domain):
             return "high", "unclaimed-name", f"the domain {domain} is not registered"
-        return "warn", "dead-host", f"{name} has no address, so the line cannot work; {domain} is still registered, and free for anyone once that lapses"
+        return "warn", "dead-host", f"{name} has no address, so the line cannot work; not anyone can take {domain} today, but maybe once its registration lapses"
     return ("high", "unclaimed-name", f"{ {'pypi': 'PyPI', 'npm': 'npm', 'crates': 'crates.io', 'gems': 'RubyGems'}[registry]} has no {name}: anyone can publish it") if gone else None
 
 
@@ -245,12 +249,17 @@ def rdap_servers(ask=status):
 def check(found, ask=status, dns=resolves):
     """found: {key: [(path, line, in a command), ...]}. ([(severity, rule, path, line, detail)], {key: why it was not checked}).
     In a link that no command uses, a free name is a warning and the rest is left out: a dead link is no way in."""
-    finds, unknown = [], {}
+    finds, unknown, said_before = [], {}, {}
+
+    def once(url, method="HEAD"):
+        if url not in said_before:
+            said_before[url] = ask(url, method)
+        return said_before[url]
     rdap = rdap_servers(ask) if any(k[0] == "host" for k in found) else {}
 
     def one(key):
         try:
-            return look_up(key, ask, dns, rdap)
+            return look_up(key, once, dns, rdap, any(command for _, _, command in found[key]))
         except NoAnswer as e:
             return e
     with ThreadPoolExecutor(16) as pool:

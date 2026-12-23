@@ -27,6 +27,7 @@ READ = {
     '```json\n{"command": "npx",\n "args": ["-y",\n  "@kap/server"]}\n```': {"npm @kap/server"},
     '```python\nsubprocess.run(["pip", "install", "zeta"])\n```': {"pypi zeta"},
     "`pip install 'zeta @ git+https://github.com/kap/zeta.git'`": {"github kap/zeta", "host github.com"},
+    "`pip install zeta from source and then run it`": {"pypi zeta"},
     "`npx skills add kap/skills`": {"npm skills", "github kap/skills"},
     '<script src="https://unpkg.com/kappa@1/x.js">': {"npm kappa", "host unpkg.com"},
     "Add `https://kap.dev/mcp` as an MCP server.": {"host kap.dev"},
@@ -67,7 +68,7 @@ class FindTest(unittest.TestCase):
                 self.assertEqual({k for k in names.find(text) if k != ("host", "github.com")} - {("host", "docs.github.com")}, set())
 
     def test_source_code_counts_where_it_starts_a_program(self):
-        text = 'say("pip install yota")  # pip install iota\nsubprocess.run(["npx", "-y", "kappa"])\nos.system("pip install zeta")\n'
+        text = 'say("pip install yota")  # pip install iota\nsubprocess.run(["npx", "-y", "kappa"])\nrun(["uvx", "--from", PIN, "iota"])\nos.system("pip install zeta")\n'
         self.assertEqual(set(names.find(text, "source")), {("npm", "kappa"), ("pypi", "zeta")})
 
     def test_a_command_counts_more_than_a_link(self):
@@ -86,7 +87,7 @@ class LookUpTest(unittest.TestCase):
                 (("crates", "Zeta"), ("ze/ta/zeta",), "somebody has it"), (("crates", "abc"), ("3/a/abc",), "somebody has it"), (("gems", "zeta"), (), "unclaimed-name"),
                 (("npm", "@kap/zeta"), (), "unclaimed-name"), (("npm", "@kap/zeta"), ("org/kap/package",), "missing-name"), (("npm", "@kap/zeta"), ("@kap%2fzeta/latest",), "somebody has it"), (("npm", "held"), ("held/latest",), "placeholder"),
                 (("github", "kap/zeta"), (), "unclaimed-name"), (("github", "kap/zeta"), ("github.com/kap",), "missing-name"),
-                (("host", "mcp.kap.dev"), (), "unclaimed-name"), (("host", "mcp.kap.dev"), ("domain/kap.dev",), "dead-host")):
+                (("host", "mcp.kap.dev"), (), "unclaimed-name"), (("host", "mcp.kap.dev"), ("domain/kap.dev",), "dead-host"), (("host", "kap.gov.dev"), (), "dead-host")):
             with self.subTest(key=key, have=have):
                 self.assertEqual(self.say(*key, have=have)[1], want)
         self.assertEqual(self.say("host", "kap.dev", dns=True)[1], "somebody has it")
