@@ -28,7 +28,7 @@ SHELLS = {"bash", "powershell", "shell", "execute", "monitor", "repl", "runcomma
 NOT = r"(?:do not|don['\u2019]t|never|must not|may not|cannot|can['\u2019]t|will not|won['\u2019]t|does not|doesn['\u2019]t|without)"
 SAYS = re.compile(
     r"(?i)(?:^(?:\W|\d+[.)])*(?:(?:an?|strict(?:ly)?|restricted|fast|purely|fully) )*|\b(?:you are|you're|agent is|strictly) (?:\W|an? |strictly |fully )*)"
-    r"read[- ]only(?=\W*$|\*\*|[.:;,]| [\u2014\u2013-] | by design| (?:[\w-]+ )?(?:(?:sub-?)?agent|\w+(?:er|or)|analyst|specialist|scout|review|audit|analysis|"
+    r"read[- ]only(?=\W*$|\*\*|[.:;,]| [\u2014\u2013-] | by design| (?:[\w-]+ )?(?:(?:sub-?)?agent|(?:review|explor|research|plann|verifi|check)er|(?:audit|investigat|advis|validat)or|critic|analyst|specialist|scout|review|audit|analysis|"
     r"diagnosis|investigation|research|role)\b)"
     rf"|\b{NOT} (?:ever |directly )?(?:(?:\w+,? or |\w+, )*(?:modify|edit|write|change|create|touch)|(?:modifie|edit|write|change|touche?)s|modifying|editing|writing|changing)"
     r" (?:any |the |your |source |project |code |repository |existing )*files?\b(?![.-]\w)")
