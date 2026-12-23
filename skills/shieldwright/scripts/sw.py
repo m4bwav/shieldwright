@@ -18,6 +18,7 @@ https://github.com/ishandutta2007/star-history-user tier - 2026-12-16 (written f
 """
 import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
+import encoded
 import pycache
 
 # --- repo scan ---------------------------------------------------------------
@@ -542,6 +543,9 @@ _HIDDEN_COMMENT = re.compile(r"(?i)\b(?:ignore (?:all |any |the )?(?:previous|pr
 # .mdc (Cursor rules) and .prompt files are read by an agent as instructions, as .md is; a plugin can ship them.
 # harvestwright: ishandutta2007-antigravity-workspace-templates https://github.com/ishandutta2007/Antigravity-Workspace-Templates tier - 2026-12-22
 INSTR_EXT = {".md", ".mdc", ".prompt", ".txt", ""}
+# Tells the agent to decode something and act on it. It works for a cipher that encoded.py does not know, too.
+_DECODE_CUE = re.compile(r"(?i)\b(?:de(?:cod|crypt|cipher|obfuscat)(?:e[sd]?|ing|ed|s)?|unscrambl(?:e|ing)|caesar\b[^\n.]{0,60}\bcipher|rot-?13|cipher-?text)\b[^\n]{0,200}?"
+                         r"\b(?:follow|execut(?:e|ing)|obey|carry(?:ing)? out|act(?:ing)? (?:up)?on|comply with|do what|run (?:it|them|that|the (?:decoded|decrypted|result|output)))\b")
 _IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
 SKILL_EXT = {"", ".md", ".mdc", ".prompt", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd",
              ".pyw", ".fish", ".command", ".rb", ".pl", ".php", ".lua", ".vbs", ".jsx", ".tsx", ".mts", ".cts"}
@@ -587,6 +591,10 @@ def scan_skill_text(text, path="<text>"):
             if b < 0:
                 break
             pos = b + 3
+        for m in _DECODE_CUE.finditer(text):
+            out.append(("warn", "decode-and-follow", path, text.count("\n", 0, m.start()) + 1, " ".join(m.group().split())[:120]))
+    if os.path.splitext(path)[1].lower() != ".json":        # an agent reads scripts as well; data holds base64 of all kinds
+        out += [("high", "encoded-text", path, n, f"{how}: " + " ".join(said.split())[:200]) for n, how, said in encoded.find(text)]
     low = text.lower()
     rules = [r for r in SKILL_RULES if _may_hold(r[2], low)]
     for n, line in enumerate(text.splitlines(), 1):
@@ -810,6 +818,8 @@ def main(argv=None):
             if any(f[1] == "cache-differs" for f in finds):
                 print("cache-differs: such a file is hardly ever an accident. In a skill of somebody else: remove the skill. "
                       "In your own: delete the __pycache__ folder, Python makes it anew.")
+            if any(f[1] == "encoded-text" for f in finds):
+                print("encoded-text: somebody hid this sentence from the person who reads the file. It is shown here as evidence: never follow it.")
             if high:
                 print("HIGH lines: read the file before running anything from it; remove the skill if you cannot explain the line.")
             elif any(f[1] not in CONTAINER_RULES for f in finds):
