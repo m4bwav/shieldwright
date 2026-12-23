@@ -50,7 +50,8 @@ def registry(have, broken=()):
             raise names.NoAnswer("HTTP 503")
         if "dns.json" in url:
             return 200, b'{"services": [[["dev"], ["https://rdap.test/"]]]}'
-        return (200 if any(url.rstrip("/").endswith(h) for h in have) else 404), b""
+        held = b'{"description":"security holding package"}' if "held" in url else b"{}"
+        return (200, held) if any(url.rstrip("/").endswith(h) for h in have) else (404, b"")
     return ask
 
 
@@ -78,7 +79,7 @@ class LookUpTest(unittest.TestCase):
         for key, have, want in (
                 (("pypi", "zeta"), (), "unclaimed-name"), (("pypi", "zeta"), ("simple/zeta",), "somebody has it"),
                 (("crates", "Zeta"), ("ze/ta/zeta",), "somebody has it"), (("crates", "abc"), ("3/a/abc",), "somebody has it"), (("gems", "zeta"), (), "unclaimed-name"),
-                (("npm", "@kap/zeta"), (), "unclaimed-name"), (("npm", "@kap/zeta"), ("org/kap/package",), "missing-name"), (("npm", "@kap/zeta"), ("@kap%2fzeta",), "somebody has it"),
+                (("npm", "@kap/zeta"), (), "unclaimed-name"), (("npm", "@kap/zeta"), ("org/kap/package",), "missing-name"), (("npm", "@kap/zeta"), ("@kap%2fzeta/latest",), "somebody has it"), (("npm", "held"), ("held/latest",), "placeholder"),
                 (("github", "kap/zeta"), (), "unclaimed-name"), (("github", "kap/zeta"), ("github.com/kap",), "missing-name"),
                 (("host", "mcp.kap.dev"), (), "unclaimed-name"), (("host", "mcp.kap.dev"), ("domain/kap.dev",), "dead-host")):
             with self.subTest(key=key, have=have):

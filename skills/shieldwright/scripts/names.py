@@ -187,7 +187,11 @@ def look_up(key, ask=status, dns=resolves, rdap=None):
     if registry == "pypi":
         gone = ask(f"https://pypi.org/simple/{name}/")[0] == 404
     elif registry == "npm":
-        gone = ask("https://registry.npmjs.org/" + name.replace("/", "%2f"))[0] == 404
+        code, body = ask(f"https://registry.npmjs.org/{name.replace('/', '%2f')}/latest", "GET")
+        gone = code == 404
+        held = re.search(rb'"description":"([^"]*(?:security holding|placeholder reserved)[^"]*)"', body, re.I)
+        if held:                                # npm keeps names of removed malware so, and Bloom Security the free ones it found
+            return "warn", "placeholder", f"npm has {name} only as a stand-in ({held[1].decode('utf-8', 'replace')[:80]}): the package that the skill means is not there"
         if gone and name[0] == "@":
             scope = name.split("/")[0]
             if ask(f"https://registry.npmjs.org/-/org/{scope[1:]}/package")[0] != 404:
@@ -305,7 +309,7 @@ def report(roots, as_json=False, only_list=False):
             print("unclaimed-name: do not run that line, and do not register the name for somebody else. Is it the project's own code (install it from the folder), a misspelling, "
                   "or gone? Correct the skill or remove it.")
         if any(f[1] != "unclaimed-name" for f in finds):
-            print("missing-name, dead-host: the line does not work today, and only the present holder can change that. Do not put a similar name in its place by guessing.")
+            print("missing-name, placeholder, dead-host: the line does not work today, and only the present holder can change that. Do not put a similar name in its place by guessing.")
         if unknown:
             print(f"not checked, no clear answer: {', '.join(k[1] for k in list(unknown)[:8])}{' and more' if len(unknown) > 8 else ''}. Run it again later.")
         print("A name that exists is not a safe name: this says nothing about who holds it, and nothing about container images, Homebrew, Go or editor extensions.")
