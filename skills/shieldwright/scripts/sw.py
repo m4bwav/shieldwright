@@ -15,8 +15,10 @@
 https://github.com/github/awesome-copilot/tree/main/hooks/secrets-scanner (written fresh).
 `repo` client-env-secret: harvestwright: ishandutta2007-star-history-user
 https://github.com/ishandutta2007/star-history-user tier - 2026-12-16 (written fresh).
+`gh` who has access: harvestwright: ishandutta2007-invite-github-users
+https://github.com/ishandutta2007/Invite-GitHub-Users tier - 2026-12-23 (written fresh).
 """
-import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
+import argparse, base64, datetime, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
 # --- repo scan ---------------------------------------------------------------
 RULES = [
@@ -155,8 +157,81 @@ def classify(status, msg):
     return "unknown"
 
 
+PER_PAGE = 100
+KEY_IDLE_DAYS = 180  # a writable deploy key nobody used for this long is worth deleting
+
+
+def _names(items, shown=5):
+    more = len(items) - shown
+    return ", ".join(items[:shown]) + (f" and {more} more" if more > 0 else "")
+
+
+def _days_since(stamp, now):
+    """Whole days since an ISO time; None when it is missing or unreadable."""
+    try:
+        then = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=datetime.timezone.utc)
+    return (now - then).days
+
+
+def access_findings(full, api, unprotected, now=None):
+    """Who besides the owner can change the repository: people, invitations still open, deploy keys.
+
+    unprotected: the default branch could have a rule and has none, so whoever can push can also rewrite it.
+    Listing people needs push access, the other two need admin; without it the state is `unknown`, never "nobody"."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    owner = full.split("/")[0].lower()
+    out = {}
+
+    def rows(ep):
+        st, data, msg = api(f"repos/{full}/{ep}?per_page={PER_PAGE}")
+        if st != 200 or not isinstance(data, list):
+            return None, {"state": classify(st, msg) if st != 200 else "unknown", "detail": msg, "warn": False}
+        return [d for d in data if isinstance(d, dict)], None
+
+    def count(n, data):
+        return f"{n}{'+' if len(data) >= PER_PAGE else ''}"  # one page is read, so a full page may not be all
+
+    people, failed = rows("collaborators")
+    if failed:
+        out["can_push"] = failed
+    else:
+        pushers = [f"{p.get('login')} ({p.get('role_name') or 'write'})" for p in people
+                   if (p.get("permissions") or {}).get("push") and str(p.get("login")).lower() != owner]
+        warn = bool(pushers) and unprotected
+        state = f"{count(len(pushers), people)} besides the owner: {_names(pushers)}" if pushers else "only the owner"
+        out["can_push"] = {"state": state + (", default branch has no rule" if warn else ""), "detail": "", "warn": warn}
+
+    invites, failed = rows("invitations")
+    if failed:
+        out["open_invitations"] = failed
+    else:
+        live = [f"{(i.get('invitee') or {}).get('login') or 'by email'} ({i.get('permissions')})"
+                for i in invites if not i.get("expired")]
+        out["open_invitations"] = {"state": f"{count(len(live), invites)}: {_names(live)}" if live else "none",
+                                   "detail": "", "warn": False}
+
+    keys, failed = rows("keys")
+    if failed:
+        out["deploy_keys"] = failed
+    else:
+        writers = [k for k in keys if k.get("read_only") is False and k.get("enabled") is not False]
+        idle = []
+        for k in writers:
+            days = _days_since(k.get("last_used") or k.get("created_at"), now)
+            if days is not None and days > KEY_IDLE_DAYS:
+                idle.append(f"{k.get('title')} ({'last used' if k.get('last_used') else 'never used, added'} {days} days ago)")
+        state = f"{count(len(keys), keys)}, {len(writers)} can write" if keys else "none"
+        out["deploy_keys"] = {"state": state + (f"; idle: {_names(idle)}" if idle else ""), "detail": "", "warn": bool(idle)}
+    return out
+
+
 def audit_repo(full, api=gh_api):
     res = {}
+    branch_rules = None  # None: could not be read
     for name, ep in [("vulnerability_alerts", "/vulnerability-alerts"), ("dependabot_alerts", "/dependabot/alerts"),
                      ("secret_scanning", "/secret-scanning/alerts"), ("branch_protection", "/branches/{b}/protection"),
                      ("rulesets", "/rulesets")]:
@@ -173,12 +248,15 @@ def audit_repo(full, api=gh_api):
             state = f"on ({sum(1 for a in data if a.get('state') == 'open')} open)"
         if name == "rulesets" and state == "on" and isinstance(data, list) and not data:
             state = "none"
+        if name == "rulesets" and st == 200 and isinstance(data, list):
+            branch_rules = [r for r in data if r.get("target", "branch") == "branch" and r.get("enforcement", "active") == "active"]
         res[name] = {"state": state, "detail": msg, "warn": warn}
     st, data, msg = api(f"repos/{full}/actions/permissions/workflow")
     perm = (data or {}).get("default_workflow_permissions") if st == 200 else None
     res["workflow_token"] = {"state": perm or classify(st, msg), "warn": perm == "write"}
     st, data, msg = api(f"repos/{full}/actions/permissions")
     res["sha_pinning_required"] = {"state": str((data or {}).get("sha_pinning_required")) if st == 200 else classify(st, msg)}
+    res.update(access_findings(full, api, res["branch_protection"]["state"] == "none" and branch_rules == []))
     return res
 
 
@@ -905,7 +983,12 @@ def main(argv=None):
             print(full)
             for k, v in res.items():
                 print(f"  {k:22} {v['state']}{'  <- WARN' if v.get('warn') else ''}")
-        print("unavailable = needs a paid plan or a public repo; off = can be switched on in Settings")
+        print("unavailable = needs a paid plan or a public repo; off = can be switched on in Settings; "
+              "unknown = often a setting only an admin of the repository may read")
+        if any(k in res and res[k]["state"] not in ("none", "only the owner", "unknown", "unavailable")
+               for res in report.values() for k in ("can_push", "open_invitations", "deploy_keys")):
+            print("can_push, open_invitations, deploy_keys: only the owner knows whether each one still belongs there "
+                  "(Settings, Collaborators; Settings, Deploy keys)")
     return 1 if any(v.get("warn") for res in report.values() for v in res.values()) else 0
 
 
