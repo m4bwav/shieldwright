@@ -66,9 +66,14 @@ class FindTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual({k for k in names.find(text) if k != ("host", "github.com")} - {("host", "docs.github.com")}, set())
 
+    def test_source_code_counts_where_it_starts_a_program(self):
+        text = 'say("pip install yota")  # pip install iota\nsubprocess.run(["npx", "-y", "kappa"])\nos.system("pip install zeta")\n'
+        self.assertEqual(set(names.find(text, "source")), {("npm", "kappa"), ("pypi", "zeta")})
+
     def test_a_command_counts_more_than_a_link(self):
         found = names.find("See https://github.com/kap/zeta\n\n`git clone https://github.com/kap/zeta`")
         self.assertEqual(found["github", "kap/zeta"], (3, True))
+        self.assertEqual(names.find("Never run a bare `npx kappa`.")["npm", "kappa"], (1, False))
 
 
 class LookUpTest(unittest.TestCase):

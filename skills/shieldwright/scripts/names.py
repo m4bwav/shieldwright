@@ -27,13 +27,13 @@ LAUNCHERS = sorted((tuple(x.split("|")[0].split()), *x.split("|")[1:]) for x in 
 # Options that take the next word. After the first kind it is a name as well, after the second everything comes from another registry.
 _NAMED = {"--from", "--with", "-p", "--package"}
 _ELSEWHERE = {"-i", "--index-url", "--index", "--default-index", "--registry", "--git", "--path", "--source", "-e", "--editable"}
-_TAKES = set("""-r --requirement -c --constraint -t --target --prefix --python --python-version --platform --root --group --extra --extra-index-url -f --find-links
+_TAKES = set("""-r --requirement -c --constraint -t --target --prefix --python --python-version --platform --root --group --extra --optional --extra-index-url -f --find-links
 --implementation --abi --only-binary --no-binary --trusted-host --progress-bar --cache-dir --log --timeout -C --dir --cwd --filter -w --workspace --version --features -F --call --bin --example --branch --tag --rev --project --directory -v""".split())
 _PLACEHOLDER = re.compile(r"(?i)(?:.*[^a-z0-9])?(?:your\w*|my(?:org|repo|app|project|package|company)?|example|sample|placeholder|acme|foo|bar|baz|xxx+)(?:[^a-z0-9].*)?"
                           r"|some-[\w-]+|(?:(?:the|a|an|this|new|other|any)-)?(?:org|owner|user|username|company|scope|packages?|pkg|name|repo|repository|project|module|library|lib|tool|"
                           r"author|plugin)(?:-(?:name|a|b|x|\d+))*")
 _STAND_IN_HOST = re.compile(r"(?:your|my|example|sample|some|test|dummy|fake|internal)[\w-]*|api|app|site|website|service|server|host|domain|company|partner|customer|client|"
-                            r"acme|foo|bar|baz|evil|attacker|malicious|corp|org|vendor")
+                            r"acme|contoso|fabrikam|foo|bar|baz|evil|attacker|malicious|corp|org|vendor")
 # What may stand in front of a launcher when the line is a command and no sentence: a prompt, a wrapper, a label, a call in a script.
 _BEFORE = re.compile(r"\W*|\d+\.|sudo|doas|env|time|exec|cmd(?:\.exe)?|/c|RUN|CMD|-m|uv|(?:\S*/)?py(?:thon)?[\d.]*(?:\.exe)?|\w+=\S*|\S+:|[\w.]*(?:run|call|output|popen|system|spawn|spawnSync|execSync)", re.I)
 _SHAPE = {"npm": re.compile(r"(?:@[a-z0-9~][a-z0-9_.~-]*/)?[a-z0-9~][a-z0-9_.~-]*"), "pypi": re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?"),
@@ -46,23 +46,34 @@ _HOST = re.compile(r"(?i)\bhttps?://((?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]
 _RESERVED = re.compile(r"(?i)(?:^|\.)(?:example\.\w+|example|test|invalid|localhost|local|internal|lan|corp|home|svc|onion)$")
 
 
-def _code(text, prose):
-    """(line number, code) of what an agent would run: fenced blocks and `spans` in prose, every line elsewhere. A line that ends in a backslash goes on."""
+def _code(text, kind):
+    """(line number, code, whether the text tells to run it). Prose: fenced blocks and `spans`; source: the strings in a call that starts a program;
+    a script or a configuration: every line. A line that ends in a backslash goes on."""
+    if kind == "source":
+        for n, line in enumerate(text.splitlines(), 1):
+            if _CALL.search(line):
+                yield n, " ".join(x for _, x in re.findall(r"""(["'`])(.*?)\1""", line)), True
+        return
+    prose = kind == "prose"
     fence, held, first = "", "", 0
     for n, line in enumerate(text.splitlines(), 1):
         mark = re.match(r"\s*(?:>\s*)?(`{3,}|~{3,})", line) if prose else None
         if mark and (not fence or mark[1].startswith(fence)):
             fence = "" if fence else mark[1]
         elif prose and not fence and not line.startswith(("    ", "\t")):
-            yield from ((n, x) for x in re.findall(r"`([^`]+)`", line))
+            yield from ((n, x, not _BUT_NOT.search(line)) for x in re.findall(r"`([^`]+)`", line))
         else:
             first = first or n
             held += line.rstrip().rstrip("\\") + " "
             if not line.rstrip().endswith("\\"):
-                yield first, held
+                yield first, held, True
                 held, first = "", 0
     if held:
-        yield first, held
+        yield first, held, True
+
+
+_CALL = re.compile(r"""(?i)(?:run|call|output|popen|system|spawn(?:sync)?|exec(?:file)?(?:sync)?)\(\s*\[?\s*f?["'`]|^\s*\[\s*["']""")
+_BUT_NOT = re.compile(r"(?i)\b(?:not|never|don't|avoid|no longer|instead of|deprecated)\b")
 
 
 def _words(command):
@@ -115,7 +126,7 @@ def _from_command(words):
             return
 
 
-def find(text, prose=True):
+def find(text, kind="prose"):
     """{(registry, name): (first line, in a command)} for one file. Registries: pypi, npm, crates, gems, github (owner/repository), host."""
     out = {}
 
@@ -123,17 +134,17 @@ def find(text, prose=True):
         if key not in out or command and not out[key][1]:
             out[key] = (line, command)
     commands = []
-    for n, code in _code(text, prose):
+    for n, code, told in _code(text, kind):
         if _MAY_LAUNCH.search(code):
-            commands += [(n, _words(part)) for part in re.split(r"&&|\|\||[;|]|\$\(", code)]
-    commands += [(text.count("\n", 0, m.start()) + 1, _words(m[1] + " " + m[2])) for m in _CONFIG.finditer(text)]
-    for n, words in commands:
+            commands += [(n, _words(part), told) for part in re.split(r"&&|\|\||[;|]|\$\(", code)]
+    commands += [(text.count("\n", 0, m.start()) + 1, _words(m[1] + " " + m[2]), True) for m in _CONFIG.finditer(text)]
+    for n, words, told in commands:
         for key in _from_command(words):
-            add(key, n, True)
+            add(key, n, told)
     for n, line in enumerate(text.splitlines(), 1):
         if not re.search(r"(?i)://|github|\b(?:add|clone|degit)\b", line):
             continue
-        run = bool(re.search(r"(?i)\b(?:git clone|curl|wget|irm|iwr|git\+https|(?:skills|marketplace|mcp) add|degit|gh repo clone)\b|\bMCP server\b|[\"']url[\"']\s*:", line))
+        run = bool(re.search(r"(?i)\b(?:git clone|curl|wget|irm|iwr|git\+https|(?:skills|marketplace|mcp) add|degit|gh repo clone)\b|://[^\s\"'`]*/(?:mcp|sse)\b", line)) and not _BUT_NOT.search(line)
         for m in _GITHUB.finditer(line):
             repo = re.sub(r"\.git$|\.+$", "", m[2])
             if repo and m[1].lower() not in _NOT_OWNERS and not _PLACEHOLDER.fullmatch(m[1]) and not _PLACEHOLDER.fullmatch(repo):
@@ -143,7 +154,7 @@ def find(text, prose=True):
                 add(("npm", name), n, True)
         for m in _HOST.finditer(line):
             host = m[1].lower()
-            if not _RESERVED.search(host) and not _STAND_IN_HOST.fullmatch(_domain(host).split(".")[0]) and not re.search(r"(?:^|\.)(?:your|example)", host):
+            if not _RESERVED.search(host) and not re.search(r"(?:^|\.)[A-Z_]{3,}\b", m[1]) and not _STAND_IN_HOST.fullmatch(_domain(host).split(".")[0]) and not re.search(r"(?:^|\.)(?:your|example)", host):
                 add(("host", host), n, run)
     return out
 
@@ -254,8 +265,8 @@ def check(found, ask=status, dns=resolves):
 
 # ---- the command
 
-PROSE = {".md", ".mdc", ".prompt", ".txt", ""}
-SCRIPTS = {".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".py", ".js", ".mjs", ".ts", ".json", ".toml", ".yaml", ".yml"}
+KINDS = {**dict.fromkeys((".md", ".mdc", ".prompt", ".txt", ""), "prose"), **dict.fromkeys((".py", ".js", ".mjs", ".cjs", ".ts"), "source"),
+         **dict.fromkeys((".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".json", ".toml", ".yaml", ".yml"), "script")}
 SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__"}
 
 
@@ -267,9 +278,9 @@ def gather(roots):
         for d, dirs, names in walk:
             dirs[:] = sorted(x for x in dirs if x not in SKIP)
             for nm in sorted(names):
-                ext = os.path.splitext(nm)[1].lower()
+                kind = KINDS.get(os.path.splitext(nm)[1].lower())
                 fp = os.path.join(d, nm)
-                if ext not in PROSE | SCRIPTS or re.search(r"(?i)lock|\.min\.js$", nm):
+                if not kind or re.search(r"(?i)lock|\.min\.js$", nm):
                     continue
                 try:
                     if os.path.getsize(fp) > 1_000_000:
@@ -279,9 +290,9 @@ def gather(roots):
                 except OSError:
                     continue
                 files += 1
-                if (ext in PROSE, text) not in texts:           # each version of a plugin brings the same files again
-                    texts[ext in PROSE, text] = find(text, ext in PROSE)
-                for key, (line, command) in texts[ext in PROSE, text].items():
+                if (kind, text) not in texts:           # each version of a plugin brings the same files again
+                    texts[kind, text] = find(text, kind)
+                for key, (line, command) in texts[kind, text].items():
                     found.setdefault(key, []).append((fp, line, command))
     return found, files
 
