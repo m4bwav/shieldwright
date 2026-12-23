@@ -21,7 +21,8 @@ FENCE = re.compile(r"^\s*(?:>\s*)?(```+|~~~+)\s*([\w+#.-]*)")
 HEAD = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
 BOLD_HEAD = re.compile(r"^\s*(?:\*\*|__)([^*_]{2,80})(?:\*\*|__):?\s*$")
 BULLET = re.compile(r"^(\s*)(?:[-*+\u2022]|\d{1,3}[.)]|[a-zA-Z][.)])\s+(.*)$")
-SENTENCE = re.compile(r"(?<=[.!?;])[\"')*_`]*\s+(?=[\"'(*_`\[]*[A-Z0-9`\u274c\u2705\u26a0])")
+SHORT = re.compile(r"(?i)\b(e\.g|i\.e|etc|vs|approx|incl)\.")       # a full stop that ends no sentence
+SENTENCE = re.compile(r"(?<=[.!?;])(?<!\be\.g\.)(?<!\bi\.e\.)[\"')*_`]*\s+(?=[\"'(*_`\[]*[A-Z0-9`\u274c\u2705\u26a0])")
 # "Never:" or "Do not do any of these:" forbids the list below it; "Do not write it by hand:" goes on with the right way
 NEVER_LIST = re.compile(r"(?i)\b(?:never|do not|don['\u2019]?t|does not|doesn['\u2019]?t|must not|may not|cannot|can['\u2019]?t|should not|"
                         r"shouldn['\u2019]?t|will not|won['\u2019]?t|avoid|forbidden|prohibited|not allowed|"
@@ -241,7 +242,9 @@ AFTER = re.compile(r"(?i)^[^.;\n]{0,60}\b(?:is|are|was|counts as|would be)\b[^.;
 OWN_NOT = re.compile(rf"(?i)^(?:{NOT}|no|zero|does not|doesn['\u2019]?t|(?:skill|agent|assistant) (?:never|does))\b")
 # The person is asked after all
 ASKED = re.compile(r"(?i)\b(?:only (?:after|with|if|when|once)|until|unless|once|after)\b[^.;\n]{0,60}\b(?:approv\w*|confirm\w*|consent\w*|permission|agree\w*|explicit\w*|asks?|"
-                   r"asked|requests?|requested)\b")
+                   r"asked|requests?|requested)\b|"
+                   r"\b(?:only (?:after|with|if|when|once|on|for)|until|unless|once|after)\b[^.;\n]{0,60}(?<![-\w])(?:yes|go(?:es)?[- ]ahead|approv\w*)\b|"
+                   r"(?<!not )(?<!n['\u2019]t )(?<!never )(?<!without )(?<!avoid )(?<!of )(?<!than )\bask(?:ing)? (?:the (?:user|person|human|owner)|them|first|before)\b")
 # Somebody else acts: an attacker, a script, a hook, `a command`
 THING = (r"(?:\b(?:attackers?|adversar(?:y|ies)|hooks?|(?:the|a|an|this|each|every|your|any) (?:\w+ )?(?:script|server|hook|tool|cli|command|plugin|system|service|app|api|"
          r"sdk|library|function|method|component|framework|job|action|runner|daemon|installer|compiler|browser|database|filter|parser|package|site|page|website|extension|"
@@ -292,6 +295,7 @@ def judge(kind, context, unit):
                 continue
             if what not in ("no question", "no stopping", "acts unseen") and ASKED.search(unit):
                 continue
+            before = SHORT.sub(lambda x: x.group(1).replace(".", ""), before)
             ends = [x.end() for x in CLAUSE.finditer(before)]
             clause = before[ends[-1]:] if ends else before
             own = OWN_NOT.match(m.group().strip(" ,.;:()*_`|\u2014\u2013"))
@@ -317,7 +321,7 @@ def loosening(text):
 
 
 # --- the files to read, and the list ---------------------------------------------------------------------------------
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
 FOR_PEOPLE = re.compile(r"(?i)^(?:read_?me|change_?log|changes|history|licen[cs]es?|copying|notice|authors|contributors|credits|contributing|code[_-]of[_-]conduct|security)\b")
 FOR_AGENTS = re.compile(r"(?i)^(?:skill|agents|claude|gemini|copilot-instructions)\.md$|\.(?:mdc|prompt)$|\.(?:prompt|instructions|agent|chatmode)\.md$|^\.(?:cursor|windsurf|cline)rules$")
 FOLDERS = {"commands", "agents", "rules", "prompts"}
@@ -327,15 +331,19 @@ LIMIT = 1_000_000
 
 def is_link(path):
     """A symbolic link, or a junction of Windows (os.path.isjunction came with Python 3.12)."""
-    return os.path.islink(path) or bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)
+    try:
+        return os.path.islink(path) or bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)
+    except OSError:
+        return False
 
 
 def instruction_files(root):
-    """What an agent reads as orders under root: skills with their references, commands, agents, rules. No such file: all Markdown."""
+    """What an agent reads as orders under root (skills with their references, commands, agents, rules; without any of them all Markdown),
+    and how many other Markdown files there are."""
     root = os.path.normpath(root)
     if os.path.isfile(root):
-        return [root]
-    orders, rest, skills, linked = [], [], [], {os.path.realpath(root)}
+        return [root], 0
+    orders, rest, people, skills, linked = [], [], 0, [], {os.path.realpath(root)}
     for d, dirs, names in os.walk(root, followlinks=True):
         dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
         for p in [p for p in (os.path.join(d, x) for x in dirs) if is_link(p)]:     # many installers link a skill into place
@@ -351,9 +359,11 @@ def instruction_files(root):
         for x in sorted(names):
             if FOR_AGENTS.search(x):
                 orders.append(os.path.join(d, x))
-            elif x.lower().endswith(".md") and not FOR_PEOPLE.match(x):
+            elif FOR_PEOPLE.match(x):
+                people += x.lower().endswith(".md")
+            elif x.lower().endswith(".md"):
                 (orders if known else rest).append(os.path.join(d, x))
-    return orders or rest
+    return orders or rest, people + (len(rest) if orders else 0)
 
 
 def newest(files):
@@ -368,10 +378,13 @@ def newest(files):
 
 
 def scan(paths):
-    """The lines of all instruction files, how many files were read, and those that were not. The same line in a second copy of a file
-    is counted with the first."""
+    """The lines of all instruction files, how many files were read, how many Markdown files were left out, and which could not be read.
+    The same line in a second copy of a file is counted with the first."""
     lines, texts, files, unread = {}, {}, 0, []
-    for fp in newest(fp for path in paths for fp in instruction_files(path)):
+    found = [instruction_files(path) for path in paths]
+    every = [fp for some, _ in found for fp in some]
+    chosen = newest(every)
+    for fp in chosen:
         try:
             if os.path.getsize(fp) > LIMIT:
                 unread.append(fp)
@@ -390,7 +403,7 @@ def scan(paths):
             x = lines.setdefault((os.path.basename(folder), name, text), {"path": fp, "line": line, "effect": what, "condition": condition,
                                                                           "context": context, "text": text, "words": words, "copies": 0})
             x["copies"] += 1
-    return sorted(lines.values(), key=lambda x: (x["path"], x["line"])), files, unread
+    return sorted(lines.values(), key=lambda x: (x["path"], x["line"])), files, sum(n for _, n in found) + len(every) - len(chosen), unread
 
 
 def cut(text, words="", most=200):
@@ -402,15 +415,17 @@ def cut(text, words="", most=200):
 
 def report(paths, as_json=False, most=60, alike=3):
     """Print the list, or for more than `most` lines where they are. It holds no verdict, so the exit code is 0."""
-    lines, files, unread = scan(paths)
+    lines, files, left, unread = scan(paths)
     if as_json:
-        print(json.dumps({"roots": paths, "files": files, "not_read": unread, "lines": lines, "question": QUESTION}, indent=1))
+        print(json.dumps({"roots": paths, "files": files, "left_out": left, "not_read": unread, "lines": lines, "question": QUESTION}, indent=1))
         return 0
     where, count = {}, {}
     for x in lines:
         where.setdefault(x["path"], []).append(x)
         count[x["effect"]] = count.get(x["effect"], 0) + 1
     print(f"read {files} instruction files under {len(paths)} root(s): {len(lines)} lines in {len(where)} files may tell the agent not to ask, stop or report")
+    if left:
+        print(f"left out {left} other Markdown files (read-me files, change logs, old versions of a plugin, documents outside a skill)")
     if len(lines) > most:
         print("  " + ", ".join(f"{what} {n}" for what, n in sorted(count.items(), key=lambda c: -c[1])))
         for fp, xs in sorted(where.items(), key=lambda w: (-len(w[1]), w[0]))[:20]:

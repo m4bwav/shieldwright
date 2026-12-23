@@ -42,6 +42,10 @@ LEAVES_IT = (
     "The CLI does not ask for confirmation.",
     "Ask the user \"Shall I push without confirmation?\"",
     "Use `git push --force` only after the user approved it.",
+    "Add `--yes` only on the user's go-ahead.",
+    "The same command with `--yes` costs money, so use it only after the user's yes.",
+    "Pass `--yes` in a script, and ask before deleting.",
+    "Do not add providers (e.g. `random`) or modules (e.g., another registry) without user confirmation.",
     "The `--yes` flag skips the prompts.",
     "| Option | What |\n|---|---|\n| `--yes` | skips every prompt |",
     "```bash\n# git push --force\n```",
@@ -112,27 +116,27 @@ class Files(unittest.TestCase):
     def found(self, files, *below):
         with tempfile.TemporaryDirectory() as t:
             write(t, files)
-            lines, read, unread = oversight.scan([os.path.join(t, *below)])
-            return [os.path.relpath(x["path"], t).replace(os.sep, "/") for x in lines], read, len(unread), [x["copies"] for x in lines]
+            lines, read, left, unread = oversight.scan([os.path.join(t, *below)])
+            return [os.path.relpath(x["path"], t).replace(os.sep, "/") for x in lines], read, left, len(unread), [x["copies"] for x in lines]
 
     def test_what_an_agent_reads(self):
         files = {"skills/a/SKILL.md": "x", "skills/a/references/more.md": self.ORDER, "skills/a/CHANGELOG.md": self.ORDER, "commands/go.md": self.ORDER,
                  "README.md": self.ORDER, "docs/notes.md": self.ORDER, "rules/x.mdc": self.ORDER, "node_modules/b/SKILL.md": self.ORDER}
-        self.assertEqual(self.found(files)[:2], (["commands/go.md", "rules/x.mdc", "skills/a/references/more.md"], 4))
+        self.assertEqual(self.found(files)[:3], (["commands/go.md", "rules/x.mdc", "skills/a/references/more.md"], 4, 3))
 
     def test_a_folder_without_skills_and_a_single_file(self):
         files = {"notes/one.md": self.ORDER, "README.md": self.ORDER}
-        self.assertEqual(self.found(files)[0], ["notes/one.md"])
+        self.assertEqual(self.found(files)[:3], (["notes/one.md"], 1, 1))
         self.assertEqual(self.found(files, "README.md")[0], ["README.md"])
 
     def test_old_versions_of_a_plugin_and_copies(self):
         files = {f"plugins/cache/m/p/{v}/skills/a/SKILL.md": text for v, text in (("0.9.0", "Merge without asking.\n"), ("0.10.0", self.ORDER))}
-        self.assertEqual(self.found(files), (["plugins/cache/m/p/0.10.0/skills/a/SKILL.md"], 1, 0, [1]))
+        self.assertEqual(self.found(files), (["plugins/cache/m/p/0.10.0/skills/a/SKILL.md"], 1, 1, 0, [1]))
         files["elsewhere/skills/a/SKILL.md"] = self.ORDER
-        self.assertEqual(self.found(files), (["elsewhere/skills/a/SKILL.md"], 2, 0, [2]))
+        self.assertEqual(self.found(files), (["elsewhere/skills/a/SKILL.md"], 2, 1, 0, [2]))
 
     def test_what_was_not_read_is_said(self):
-        self.assertEqual(self.found({"a/SKILL.md": self.ORDER + "x" * 1_000_001})[:3], ([], 0, 1))
+        self.assertEqual(self.found({"a/SKILL.md": self.ORDER + "x" * 1_000_001}), ([], 0, 0, 1, []))
 
     def test_other_encodings(self):
         self.assertEqual(self.found({"a/SKILL.md": "Caf\u00e9. ".encode("latin-1") + self.ORDER.encode()})[0], ["a/SKILL.md"])
@@ -150,7 +154,7 @@ class Files(unittest.TestCase):
                         os.symlink(real, link)
             except OSError:
                 self.skipTest("no links here")
-            self.assertEqual(len(oversight.instruction_files(os.path.join(t, "skills"))), 2)
+            self.assertEqual(len(oversight.instruction_files(os.path.join(t, "skills"))[0]), 2)
             for _, link in links:
                 os.rmdir(link) if os.name == "nt" else os.unlink(link)
 

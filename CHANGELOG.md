@@ -2,6 +2,13 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## Unreleased
+
+- New `sw.py oversight [PATH...] [--json]` (code in `scripts/oversight.py`) lists the lines of a skill that take a checkpoint away from the person: act without asking, do not stop, answer every prompt with yes, skip a safeguard, say nothing. Each line comes with its number, its heading and a mark when it names no condition, and the command prints the question to judge them by. It is a list and no verdict, so it exits 0. Why: an agent that was told not to ask does not ask when it has misread the task either, or when a page has planted an order, and no rule here looked for such lines. In three public collections (1,998 instruction files) `sw.py skills` has 43 findings, none on one of the 285 lines of this list. Study: arXiv 2610.37734.
+- It reads skills with their references, commands, agents and rules, follows linked folders, takes only the newest version of a plugin from a cache, and says how many other Markdown files it left out.
+- Measured on 160 lines from 160 public skills that had no part in writing the rules, labelled before the run by the author of the rules: two of three listed lines take control away (0.67, 95% interval 0.54 to 0.79), three of four with weak ones such as "go on after an error". A plain list of the same words is right for one line in twelve. The rules miss one in six of the clear lines that such a word list finds, and more than half when the weak ones count.
+- Fix: a finding with an emoji stopped every `sw.py` command on a Windows console without UTF-8, with exit code 1, which reads as a finding. The console now gets a question mark instead.
+
 ## 0.10.0 (2026-12-23)
 
 - `sw.py skills` compares every Python cache with its source (code in `scripts/pycache.py`). HIGH `cache-differs`: Python runs `__pycache__/x.cpython-314.pyc` instead of `x.py` when the header fits, and anybody can write a fitting header. The source is compiled again by the Python that the cache is for, and the two are compared; nothing from a cache is run. New too: HIGH `code-without-source` (a `.pyc` alone, which Python imports) and warn `native-before-source` (`x.pyd` or `x.so` beside `x.py` goes first). Why: the scan stepped over `__pycache__` without a word, as seven public scanners did in the study that showed it (arXiv 2610.10612). Measured: 100 skills of other people with a planted cache, 0 found before and 100 now; 1,243 honest caches under the installed skills and 573 of Python's own library, none called false. With 255 more in 34 other skills, made for Python 3.8 to 3.15 and each with one small change, all 255 are named (152 HIGH, 103 as steps, next line).
