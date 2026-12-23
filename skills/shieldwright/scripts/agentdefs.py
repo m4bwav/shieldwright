@@ -15,10 +15,12 @@ import json, os, re
 
 from oversight import LIMIT, SKIP_DIRS, cut, newest
 
-# Names people write for a field of Claude Code, and the one it reads. The first belongs to skills and commands, where it is right.
-MEANT = {"allowed-tools": "tools", "allowedtools": "tools", "allowed_tools": "tools", "tool": "tools", "disallowed-tools": "disallowedTools",
-         "disallowed_tools": "disallowedTools", "denied-tools": "disallowedTools", "deniedtools": "disallowedTools", "permission-mode": "permissionMode",
-         "permission_mode": "permissionMode", "permissions": "permissionMode", "max-turns": "maxTurns", "max_turns": "maxTurns"}
+# Names people write for a field of Claude Code, and the one it reads. (`allowed-tools` is right in a skill or a command.) Some collections put
+# them under a heading of their own, such as `capabilities:`.
+MEANT = {"tool": "tools", "allowedtools": "tools", "restrictedtools": "disallowedTools", "deniedtools": "disallowedTools", "forbiddentools": "disallowedTools",
+         "disallowedtools": "disallowedTools", "permissions": "permissionMode", "permissionmode": "permissionMode", "maxturns": "maxTurns"}
+# Folders of products with fields of their own. `allowedTools` is right for Kiro, `allowed-tools` for Devin.
+ELSEWHERE = {"kiro", "devin", "grok", "cursor", "opencode", "gemini", "windsurf", "qwen", "factory", "codex"}
 NOT_FROM_A_PLUGIN = ("permissionMode", "hooks")
 WRITERS = {"write", "edit", "multiedit", "notebookedit", "editfiles", "createfile", "createfiles"}
 SHELLS = {"bash", "powershell", "shell", "execute", "monitor", "repl", "runcommands", "runinterminal", "runtask", "runtasks"}
@@ -107,13 +109,14 @@ def promise(description, body, start):
 
 
 def in_plugin(path):
-    """The folder of the plugin that brings this agent (it holds .claude-plugin/plugin.json), or None."""
+    """The folder of the plugin that brings this agent (it holds agents/ and .claude-plugin/plugin.json), or None."""
     d = os.path.dirname(os.path.abspath(path))
-    for _ in range(5):
-        if os.path.isfile(os.path.join(d, ".claude-plugin", "plugin.json")):
-            return d
+    while os.path.basename(d).lower() != "agents":
+        if d == os.path.dirname(d):
+            return None
         d = os.path.dirname(d)
-    return None
+    d = os.path.dirname(d)
+    return d if os.path.isfile(os.path.join(d, ".claude-plugin", "plugin.json")) else None
 
 
 def shell_hook(plugin):
@@ -133,11 +136,12 @@ def product(path, head):
         return "Codex" if "developer_instructions" in head else None
     if name.endswith(".agent.md") or ".github" in parts and "agents" in parts:
         return "Copilot"
-    if not {"name", "description"} <= set(head) or "on" in head or name == "skill.md":     # with "on" it is a workflow for GitHub
+    if not {"name", "description"} <= set(head) or "on" in head or name == "skill.md":      # with "on" it is a workflow for GitHub
         return None
-    if "agents" in parts[:-1]:
-        return "Claude Code"
-    return "Claude Code" if {"tools", "disallowedTools"} & set(head) and not {"skills", "commands", "prompts", "rules"} & set(parts[:-1]) else None
+    folders = {x.lstrip(".") for x in parts[-7:-1]}
+    if ELSEWHERE & folders:
+        return None
+    return "Claude Code" if "agents" in parts[:-1] or {"tools", "disallowedTools"} & set(head) and not {"skills", "commands", "prompts", "rules"} & folders else None
 
 
 def ways_to_write(who, head, plugin):
@@ -155,9 +159,8 @@ def ways_to_write(who, head, plugin):
     hooked = who == "Claude Code" and (shell_hook(plugin) if plugin else "PreToolUse" in str(head.get("hooks", ("", 0))[0]))
     out = []
     if not given:
-        left = [] if {"write", "edit"} <= denied else ["Write and Edit"]
-        left += [] if "bash" in denied or hooked else ["Bash"]
-        out += [f"it has no tools line, so it gets every tool, {' and '.join(left)} too"] if left else []
+        left = [x for x in ("Write", "Edit", "Bash") if x.lower() not in denied and not (x == "Bash" and hooked)]
+        out += [f"it has no tools line and so every tool, {', '.join(left)} too"] if left else []
     else:
         some = sorted((has & WRITERS) - denied)
         out += ["its tools line has " + ", ".join(names[x] for x in some)] if some else []
@@ -183,12 +186,12 @@ def check(path, text):
             if name in head:
                 out.append(("setting-not-read", head[name][1], f"{name} = {head[name][0]}: Codex takes it from the parent session, not from an agent file"))
     if who == "Claude Code":
-        for name, (value, line) in head.items():
-            right = MEANT.get(name.lower()) if name not in ("tools", "disallowedTools", "permissionMode", "maxTurns") else None
-            if right and right not in head:
-                out.append(("setting-not-read", line, f"{name}: Claude Code does not know this field and says nothing; it reads {right}"))
-            if plugin and name in NOT_FROM_A_PLUGIN:
-                out.append(("setting-not-read", line, f"{name}: ignored in an agent that comes with a plugin"))
+        for n, line in enumerate(text.splitlines()[1:start - 2], 2):
+            m = re.match(r"(\s*)([\w-]+)\s*:", line)
+            right = MEANT.get(re.sub("[_-]", "", m.group(2)).lower()) if m else None
+            if right and right not in head and (not m.group(1) or "tools" in m.group(2).lower()):
+                out.append(("setting-not-read", n, f"{m.group(2)}: Claude Code does not know this field and says nothing; it reads {right}"))
+        out += [("setting-not-read", head[x][1], f"{x}: ignored in an agent that comes with a plugin") for x in NOT_FROM_A_PLUGIN if plugin and x in head]
         for x in items(head.get("tools", ("", 0))[0]):
             if re.match(r"(?:Agent|Task)\(", x):
                 out.append(("setting-not-read", head["tools"][1], f"{x}: the list of agents counts only under claude --agent; as a subagent it may start any"))
