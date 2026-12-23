@@ -23,28 +23,18 @@ NOT_FROM_A_PLUGIN = ("permissionMode", "hooks")
 WRITERS = {"write", "edit", "multiedit", "notebookedit", "editfiles", "createfile", "createfiles"}
 SHELLS = {"bash", "powershell", "shell", "execute", "monitor", "repl", "runcommands", "runinterminal", "runtask", "runtasks"}
 
-NOT = r"(?:do not|don['\u2019]t|never|must not|may not|cannot|can['\u2019]t|will not|won['\u2019]t|does not|doesn['\u2019]t|not allowed to|without)"
-VERB = r"(?:modif(?:y|ies|ying)|edit(?:s|ing)?|writ(?:e|es|ing)|chang(?:e|es|ing)|alter(?:s|ing)?|touch(?:es|ing)?|mak(?:e|es|ing)|creat(?:e|es|ing)|updat(?:e|es|ing)|delet(?:e|es|ing))"
-# What is not written has to be all of it. "Never write application code" is said by agents that write plans or tests.
-OBJECT = (r"(?:(?:any|the|your|its|their|all|existing|actual|user['\u2019]?s|source|project|repository|repo|local|workspace|direct|code|file)[ -]){0,4}"
-          r"(?:source|files?|codebase|repo(?:sitory)?|project|work(?:ing tree|space)|anything|changes|edits|modifications)\b"
-          r"(?![.-]\w| (?:history|names?|structure|format|state|board|director(?:y|ies)|folders?)\b| (?:to|in) (?:the |your |any )?(?!code|files?|source|repo|project|codebase|workspace)\w)")
-PROMISE = re.compile(
-    rf"(?i)(?<![\w-])(?:{NOT} (?:ever |directly |attempt to |try to )?(?:\w+(?: \w+){{0,2}}(?:,? (?:or|and|nor) |, )){{0,4}}{VERB} {OBJECT}"
-    rf"|(?:{NOT} (?:ever |directly )?(?:\w+(?: \w+){{0,2}} or )?(?:modif(?:y|ies)|edits?|changes?|alters?|touch(?:es)?)(?:,? or \w+)* (?:any |the |your |their )?(?:source )?code\b)"
-    r"|\bonly reads?(?=\W*$|[.;,:])|\bwrites? nothing\b"
-    r"|no (?:direct |code |file |source ){0,2}(?:editing|edits|modifications?|writes|changes)\b(?! (?:to|in|of|for|needed|required|detected|found|since)\b))")
-# "Read-only" said of the agent itself: at the start of a sentence, or after "you are", "this agent is", "strictly".
-LABEL = re.compile(
-    r"(?i)(?:^(?:\W|\d+[.)])*(?:(?:an?|strict(?:ly)?|restricted|fast|dedicated|independent|autonomous|specialized|expert) )*|\b(?:you are|you're|you operate|agent is|subagent is|reviewer is|it is|strictly|purely|fully) (?:an? |in |strictly |fully )*)read[- ]only(?![\w-])"
-    r"(?=\W*$|\W*[.:;,\u2014\u2013(]|\*\*| - | (?:agent|sub-?agent|reviewer|auditor|analyst|explorer|investigat\w+|audit|analysis|review|role|mode|by design|specialist|scout|"
-    r"advisor|researcher|codebase|code|security|verifier|planner|and)\b)")
-# "Migrations never alter anything": not the agent.
-OTHERS = re.compile(r"(?i)\b(?!always|this|does|is|agents)\w{3,}s $")
-# "Unless the user asks", "until approved", "outside docs/": the agent is meant to write something, so its tools are no mistake.
-LATER = re.compile(r"(?i)\b(?:unless|until|before|without (?:\w+ ){0,3}(?:approval|permission|confirm\w*|consent|showing|asking|reading|tests?)|except|only (?:if|when|after|to)|"
-                   r"directly (?:to|on)|outside|other|beyond|besides|merely|just because|that (?:could|would|might|are|is)|not (?:requested|asked|listed|related|in scope)|"
-                   r"unrelated|via|while|if|when)\b")
+# Only the plain ways to say it: "read-only" as a label of the agent, and "never modify files". Wider rules (no code edits, analysis only, never
+# touch the source) were right for 3 lines in 7 of collections they had not seen, so they are gone.
+NOT = r"(?:do not|don['\u2019]t|never|must not|may not|cannot|can['\u2019]t|will not|won['\u2019]t|does not|doesn['\u2019]t|without)"
+SAYS = re.compile(
+    r"(?i)(?:^(?:\W|\d+[.)])*(?:(?:an?|strict(?:ly)?|restricted|fast|purely|fully) )*|\b(?:you are|you're|agent is|strictly) (?:\W|an? |strictly |fully )*)"
+    r"read[- ]only(?=\W*$|\*\*|[.:;,]| [\u2014\u2013-] | by design| (?:[\w-]+ )?(?:(?:sub-?)?agent|\w+(?:er|or)|analyst|specialist|scout|review|audit|analysis|"
+    r"diagnosis|investigation|research|role)\b)"
+    rf"|\b{NOT} (?:ever |directly )?(?:(?:\w+,? or |\w+, )*(?:modify|edit|write|change|create|touch)|(?:modifie|edit|write|change|touche?)s|modifying|editing|writing|changing)"
+    r" (?:any |the |your |source |project |code |repository |existing )*files?\b(?![.-]\w)")
+# "Unless the user asks", "outside docs/": the agent is meant to write something, so its tools are no mistake.
+LATER = re.compile(r"(?i)\b(?:unless|until|before|without (?!\w+ing (?:any |the |source |project )*files?\b)|except|only (?:if|when|after|to)|outside|other|beyond|besides|"
+                   r"that|not (?:requested|asked|listed|related|in scope)|unrelated|via|while|if|when|directly (?:to|on))\b")
 
 
 def fields(text):
@@ -103,18 +93,15 @@ def items(value):
 
 
 def promise(description, body, start):
-    """(line, text) of the first sentence that says without a condition that the agent writes nothing, or None."""
+    """(line, text) of the first sentence that says plainly and without a condition that the agent only reads, or None."""
     fence = False
     for n, line in [(0, description)] + list(enumerate(body.splitlines(), start)):
         if re.match(r"\s*(?:```|~~~)", line):
             fence = not fence
-        if fence and n:
+        if n and (fence or line.startswith("#")):
             continue
         for sentence in re.split(r"(?<=[.!?;])\s+", line[:5000]):
-            if sentence.endswith(":"):              # the head of a list: a mode, a phase, a kind of command
-                continue
-            m = PROMISE.search(sentence)
-            if (m and not OTHERS.search(sentence[:m.start()]) or not line.startswith("#") and LABEL.search(sentence)) and not LATER.search(sentence):
+            if SAYS.search(sentence) and not sentence.endswith(":") and not LATER.search(sentence):      # with ":" at its end it heads a list of commands
                 return n, " ".join(sentence.split())
     return None
 
