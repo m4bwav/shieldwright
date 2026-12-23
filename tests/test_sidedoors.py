@@ -1,4 +1,5 @@
 """Allow rules that let more through than the command they name: which rules are named, what closes them, and the ways out tried for real."""
+# harvestwright: 2610.14488 https://arxiv.org/abs/2610.14488 tier - 2026-12-22
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "shieldwright", "scripts"))

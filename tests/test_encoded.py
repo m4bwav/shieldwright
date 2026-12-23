@@ -1,4 +1,5 @@
 """Orders written so that a person cannot read them (arXiv 2610.18262)."""
+# harvestwright: 2610.18262 https://arxiv.org/abs/2610.18262 tier - 2026-12-22
 import base64
 import io
 import os
