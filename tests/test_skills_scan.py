@@ -1,4 +1,5 @@
-import json, os, sys, tempfile, unittest
+import io, json, os, sys, tempfile, unittest
+from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "shieldwright", "scripts"))
 import sw  # noqa: E402
@@ -84,6 +85,33 @@ class HiddenText(unittest.TestCase):
                 finds, files = sw.scan_skills([d])
                 self.assertEqual(files, 1, name)
                 self.assertEqual({x[1] for x in finds}, {"hidden-comment-instruction", "paste-or-webhook-host"}, name)
+
+    def test_what_was_not_read_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("dist/run.js", "build/run.rb", "__pycache__/run.sh", "node_modules/x/run.js", ".venv/run.py", "a/node_modules/y/run.js"):
+                os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(BAD["revshell"])
+            for name, size in (("tool.EXE", 9), ("data.zip", 9), ("photo.png", 9), ("pad.js", 1_000_100)):
+                with open(os.path.join(d, name), "wb") as f:
+                    f.write(b"x" * size)
+            notes = {}
+            finds, files = sw.scan_skills([d], notes)
+            self.assertEqual((files, sorted(os.path.basename(f[2]) for f in finds if f[1] == "reverse-shell")), (3, ["run.js", "run.rb", "run.sh"]))
+            self.assertEqual(notes["not_read"], {".venv": 1, "node_modules": 2, ".exe": 1, ".zip": 1, "over 1 MB": 1})
+            out = io.StringIO()
+            with redirect_stdout(out):
+                sw.main(["skills", d])
+            self.assertIn("not read: .exe 1x, .venv 1x, .zip 1x, node_modules 2x, over 1 MB 1x\n", out.getvalue())
+
+    def test_the_same_file_twice_is_reported_twice(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("v1.md", "v2.md", "v2.py"):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(HIDDEN["zero-width"] + BAD["paste"])
+            finds, files = sw.scan_skills([d])
+            self.assertEqual((files, sorted((os.path.basename(f[2]), f[1]) for f in finds)), (3, [
+                ("v1.md", "hidden-unicode"), ("v1.md", "paste-or-webhook-host"), ("v2.md", "hidden-unicode"), ("v2.md", "paste-or-webhook-host"), ("v2.py", "paste-or-webhook-host")]))
 
     def test_mistyped_path_is_not_a_clean_result(self):
         with tempfile.TemporaryDirectory() as d:

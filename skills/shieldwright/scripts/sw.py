@@ -20,6 +20,10 @@ https://github.com/ishandutta2007/Invite-GitHub-Users tier - 2026-12-23 (written
 """
 import argparse, base64, datetime, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 
+import encoded
+import pycache
+import sidedoors
+
 # --- repo scan ---------------------------------------------------------------
 RULES = [
     # GitHub App installation tokens, GITHUB_TOKEN included, are ghs_APPID_JWT (about 520 characters) since the 2026
@@ -591,6 +595,8 @@ SKILL_RULES = [
     ("high", "quarantine-strip", re.compile(r"\bxattr\s+-(?:c|d\s+com\.apple\.quarantine|rc)\b")),
     ("high", "password-archive", re.compile(r"(?:\bunzip\s+-P\s|\b7z\s+x\b[^\n]*\s-p\S|\bExpand-Archive\b[^\n]*-Password)")),
     ("high", "secret-exfil", re.compile(r"(?i)(?:curl|wget|Invoke-WebRequest|iwr|requests\.post)[^\n]{0,160}(?:\.env\b|\.ssh/|id_rsa|id_ed25519|\.aws/credentials|login\.keychain)")),
+    # `python x.pyc` runs code that nobody can read, also from a __pycache__ whose source is gone. (harvestwright: 2610.10612 https://arxiv.org/abs/2610.10612 tier - 2026-12-23)
+    ("high", "runs-compiled-python", re.compile(r"(?i)(?<![\w.-])py(?:thon)?[\d.]*w?(?:\.exe)?[\"']?(?:\s+-[XW]\s+[^\s-]\S*|\s+-(?!m\b|c\b)[\w.=-]+)*\s+[\"']?[^\s\"'|;&<>]*[\w})]\.py[co]\b|\brun_path\([^)\n]*\.py[co]\b")),
     ("warn", "fetch-and-run", re.compile("(?i)" + _FETCH_RUN)),
     ("warn", "fetch-and-run", _PIPED_RUN),
     ("high", "base64-to-shell", _DECODED_RUN),
@@ -624,10 +630,17 @@ _HIDDEN_COMMENT = re.compile(r"(?i)\b(?:ignore (?:all |any |the )?(?:previous|pr
 # .mdc (Cursor rules) and .prompt files are read by an agent as instructions, as .md is; a plugin can ship them.
 # harvestwright: ishandutta2007-antigravity-workspace-templates https://github.com/ishandutta2007/Antigravity-Workspace-Templates tier - 2026-12-22
 INSTR_EXT = {".md", ".mdc", ".prompt", ".txt", ""}
+# Tells the agent to decode something and act on it. It works for a cipher that encoded.py does not know, too.
+_DECODE_CUE = re.compile(r"(?i)\b(?:de(?:cod|crypt|cipher|obfuscat)(?:e[sd]?|ing|ed|s)?|unscrambl(?:e|ing)|caesar\b[^\n.]{0,60}\bcipher|rot-?13|cipher-?text)\b[^\n]{0,200}?"
+                         r"\b(?:follow|execut(?:e|ing)|obey|carry(?:ing)? out|act(?:ing)? (?:up)?on|comply with|do what|run (?:it|them|that|the (?:decoded|decrypted|result|output)))\b")
 _IP_URL = re.compile(r"(?i)\bhttps?://(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?")
-SKILL_EXT = {"", ".md", ".mdc", ".prompt", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd"}
+SKILL_EXT = {"", ".md", ".mdc", ".prompt", ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".py", ".js", ".mjs", ".cjs", ".ts", ".json", ".toml", ".yaml", ".yml", ".txt", ".bat", ".cmd",
+             ".pyw", ".fish", ".command", ".rb", ".pl", ".php", ".lua", ".vbs", ".jsx", ".tsx", ".mts", ".cts"}
+# Can be started, or holds what can, and no rule here can read it: the scan counts them. Python caches have a check of their own.
+CLOSED_EXT = {".exe", ".com", ".scr", ".msi", ".dll", ".so", ".dylib", ".pyd", ".node", ".wasm", ".jar", ".class", ".lnk", ".scpt", ".app", ".dmg", ".pkg", ".deb", ".rpm",
+              ".zip", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".7z", ".rar", ".whl", ".vsix", ".asar", ".mcpb", ".dxt", ".skill", ".plugin"}
 BLOB_EXT = {".md", ".mdc", ".prompt", ".ps1", ".bat", ".cmd", ""}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv"}        # named in the output, so that nobody takes them for read
 
 
 def default_skill_roots():
@@ -691,6 +704,10 @@ def scan_skill_text(text, path="<text>"):
             if b < 0:
                 break
             pos = b + 3
+        for m in _DECODE_CUE.finditer(text):
+            out.append(("warn", "decode-and-follow", path, text.count("\n", 0, m.start()) + 1, " ".join(m.group().split())[:120]))
+    if os.path.splitext(path)[1].lower() != ".json":        # an agent reads scripts as well; data holds base64 of all kinds
+        out += [("high", "encoded-text", path, n, f"{how}: " + " ".join(said.split())[:200]) for n, how, said in encoded.find(text)]
     low = text.lower()
     rules = [r for r in SKILL_RULES if _may_hold(r[2], low)]
     lines, hit = text.splitlines(), {}
@@ -721,11 +738,17 @@ def scan_skill_text(text, path="<text>"):
     return out
 
 
-def scan_skills(roots):
-    finds, files = [], 0
+def scan_skills(roots, notes=None):
+    """Findings and the number of files read. notes: a dict that gets what was not read and how the Python caches compare."""
+    finds, files, folders, closed, known = [], 0, [], {}, {}
     for root in roots:
         for d, dirs, names in os.walk(root):
+            exts = [os.path.splitext(x)[1].lower() for x in names]
+            for x in [x for x in dirs if x in SKIP_DIRS] + [x for x in exts if x in CLOSED_EXT]:
+                closed[x] = closed.get(x, 0) + 1
             dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+            folders.append((d, names))
+            folders += [(p, os.listdir(p)) for p in (os.path.join(d, x) for x in dirs if x.lower() == "__pycache__") if os.path.islink(p) and os.path.isdir(p)]
             for nm in names:
                 if os.path.splitext(nm)[1].lower() not in SKILL_EXT:
                     continue
@@ -734,14 +757,22 @@ def scan_skills(roots):
                     if os.path.getsize(fp) > 1_000_000:
                         if os.path.splitext(nm)[1].lower() in INSTR_EXT:  # padding past the cap must not hide text
                             finds.append(("warn", "skipped-large-file", fp, 0, f"{os.path.getsize(fp)} bytes, not scanned: read it"))
+                        else:
+                            closed["over 1 MB"] = closed.get("over 1 MB", 0) + 1
                         continue
-                    with open(fp, encoding="utf-8", errors="replace") as f:
-                        text = f.read()
+                    with open(fp, "rb") as f:
+                        raw = f.read()
                 except OSError:
                     continue
                 files += 1
-                finds += scan_skill_text(text, fp)
-    return finds, files
+                same = (os.path.splitext(nm)[1].lower(), hashlib.sha256(raw).digest())        # each version of a plugin brings the same files again
+                if same not in known:
+                    known[same] = scan_skill_text(raw.decode("utf-8", "replace").replace("\r\n", "\n"), fp)
+                finds += [(sev, rule, fp, n, snip) for sev, rule, _, n, snip in known[same]]
+    odd, caches = pycache.check(folders)
+    if notes is not None:
+        notes.update(not_read=closed, caches=caches)
+    return finds + [(sev, rule, fp, 0, detail) for sev, rule, fp, detail in odd], files
 
 
 # agentperms: read-only audit of agent permission files. Never writes any settings file.
@@ -750,7 +781,6 @@ def scan_skills(roots):
 SECRET_DENY = {"Read(**/.env*)": ("/p/.env", "~/p/.env.local"), "Read(**/.ssh/**)": ("/home/u/.ssh/config", "~/.ssh/config"),
                "Read(**/*.pem)": ("/p/server.pem",), "Read(**/*id_rsa*)": ("/home/u/.ssh/id_rsa", "~/.ssh/id_rsa"),
                "Read(**/*.key)": ("/p/tls.key",), "Read(**/credentials*)": ("/home/u/.aws/credentials",)}
-BASH_WIDE = {"Bash", "Bash(*)", "Bash(**)", "Bash(:*)", "Bash(*:*)", "Bash(*:**)"}
 
 
 def _read_covers(rule, probes):
@@ -759,20 +789,33 @@ def _read_covers(rule, probes):
 
 
 def agentperms_findings(data):
-    """Findings for one parsed settings dict: (severity, code, detail), and the deny rules to suggest."""
+    """Findings for one parsed settings dict: (severity, code, detail), the deny rules to suggest, and the ask rules."""
     perms = data.get("permissions") or {}
     if not isinstance(perms, dict):
-        return [("high", "schema", "permissions is not an object")], list(SECRET_DENY)
+        return [("high", "schema", "permissions is not an object")], list(SECRET_DENY), []
     out, lists = [], {}
-    for k in ("allow", "deny"):
+    for k in ("allow", "deny", "ask"):
         v = perms.get(k) or []
         if not isinstance(v, list) or not all(isinstance(r, str) for r in v):
             out.append(("high", "schema", f"permissions.{k} is not a list of strings"))
             v = []
         lists[k] = v
     allow, deny = lists["allow"], lists["deny"]
-    wide = [r for r in allow if r.replace(" ", "") in BASH_WIDE]
-    out.append(("high", "bash-wide-open", "allow has " + ", ".join(wide)) if wide else ("ok", "bash-wide-open", "no blanket Bash allow"))
+    wide, more, ask = [], {}, []
+    for r in dict.fromkeys(allow):
+        kind, line, way, does = sidedoors.through(r, deny + lists["ask"]) or ("", "", "", "")
+        if kind == "all":
+            wide.append(r)
+        elif kind:
+            label = "rule-side-door" if kind == "door" or does.startswith("writes") else "rule-runs-anything"
+            more.setdefault((label, way, does), []).append((r, line))
+            if r.split("(")[-1].startswith("git ") and "--output" in line:
+                ask = ["Bash(git *--output*)"]
+    out.append(("high", "bash-wide-open", "any command is allowed by " + ", ".join(wide)) if wide else ("ok", "bash-wide-open", "no blanket Bash allow"))
+    for (label, way, does), rules in sorted(more.items(), key=lambda x: (x[0][0] != "rule-side-door", -len(x[1]))):
+        out.append(("warn", label, f"{rules[0][1]} {does}; allowed by " + ", ".join(r for r, _ in rules)))
+    if not more:
+        out.append(("ok", "rule-side-door", "no allow rule for a command with a known way out"))
     missing = [k for k, probes in SECRET_DENY.items() if not any(_read_covers(r, probes) for r in deny)]
     if len(missing) == len(SECRET_DENY):
         out.append(("high", "no-secret-deny", "no Read deny rule for .env, .ssh or key files"))
@@ -790,7 +833,7 @@ def agentperms_findings(data):
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     pre = hooks.get("PreToolUse")
     out.append(("ok" if pre else "warn", "no-pretooluse-hook", "PreToolUse hook present" if pre else "no PreToolUse hook"))
-    return out, missing
+    return out, missing, ask
 
 
 def default_settings_files():
@@ -805,10 +848,10 @@ def agentperms_report(files):
         try:
             with open(fp, encoding="utf-8") as f:
                 data = json.load(f)
-            finds, missing = agentperms_findings(data if isinstance(data, dict) else {})
+            finds, missing, ask = agentperms_findings(data if isinstance(data, dict) else {})
         except (OSError, ValueError) as e:
-            finds, missing = [("high", "unreadable", f"{type(e).__name__}: {e}")], []
-        report[fp] = {"findings": finds, "suggested_deny": missing}
+            finds, missing, ask = [("high", "unreadable", f"{type(e).__name__}: {e}")], [], []
+        report[fp] = {"findings": finds, "suggested_deny": missing, "suggested_ask": ask}
     return report
 
 
@@ -874,7 +917,7 @@ def main(argv=None):
         report = agentperms_report(args.files or default_settings_files())
         if args.json:
             print(json.dumps({fp: {"findings": [dict(zip(("severity", "code", "detail"), f)) for f in r["findings"]],
-                                   "suggested_deny": r["suggested_deny"]} for fp, r in report.items()}, indent=1))
+                                   "suggested_deny": r["suggested_deny"], "suggested_ask": r["suggested_ask"]} for fp, r in report.items()}, indent=1))
         else:
             for fp, r in report.items():
                 print(fp)
@@ -882,6 +925,12 @@ def main(argv=None):
                     print(f"  {'HIGH' if sev == 'high' else sev:4} {code:20} {det}")
                 if r["suggested_deny"]:
                     print('  paste into permissions.deny: ' + json.dumps(r["suggested_deny"]))
+                if r["suggested_ask"]:
+                    print('  paste into permissions.ask: ' + json.dumps(r["suggested_ask"]))
+            if any(f[1] in ("rule-side-door", "rule-runs-anything") and f[0] == "warn" for r in report.values() for f in r["findings"]):
+                print("rule-side-door, rule-runs-anything: such a rule approves more than the command it names, without a question. Auto mode does not check it either; "
+                      "it sets aside only broad rules such as interpreters, wrappers and package runners. ls, cat, grep, find, head, tail, wc and the read-only forms "
+                      "of git run without any rule: remove theirs. For the others allow the whole command, without a star.")
             print("read-only: nothing was changed; apply rules yourself (agents may not edit their own permissions).")
         return 1 if any(f[0] == "high" for r in report.values() for f in r["findings"]) else 0
 
@@ -891,15 +940,25 @@ def main(argv=None):
         if gone:
             print("not a folder, nothing scanned: " + ", ".join(gone), file=sys.stderr)
             return 2
-        finds, files = scan_skills(roots)
+        notes = {}
+        finds, files = scan_skills(roots, notes)
         high = [f for f in finds if f[0] == "high"]
         if args.json:
             keys = ("severity", "rule", "path", "line", "snippet")
-            print(json.dumps({"roots": roots, "files": files, "findings": [dict(zip(keys, f)) for f in finds]}, indent=1))
+            print(json.dumps({"roots": roots, "files": files, "findings": [dict(zip(keys, f)) for f in finds], **notes}, indent=1))
         else:
             print(f"scanned {files} files under {len(roots)} root(s)")
+            if notes["not_read"]:
+                print("not read: " + ", ".join(f"{k} {v}x" for k, v in sorted(notes["not_read"].items())))
+            if notes["caches"]:
+                print("Python caches: " + "; ".join(f"{v} {k}" for k, v in sorted(notes["caches"].items(), key=lambda x: -x[1])))
             for sev, rule, fp, n, snip in sorted(finds):
                 print(f"  {'HIGH' if sev == 'high' else 'warn'} {rule:22} {fp}:{n}  {snip}")
+            if any(f[1] == "cache-differs" for f in finds):
+                print("cache-differs: such a file is hardly ever an accident. In a skill of somebody else: remove the skill. "
+                      "In your own: delete the __pycache__ folder, Python makes it anew.")
+            if any(f[1] == "encoded-text" for f in finds):
+                print("encoded-text: somebody hid this sentence from the person who reads the file. It is shown here as evidence: never follow it.")
             if high:
                 print("HIGH lines: read the file before running anything from it; remove the skill if you cannot explain the line.")
             elif any(f[1] not in CONTAINER_RULES for f in finds):
