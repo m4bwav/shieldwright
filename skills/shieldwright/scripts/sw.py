@@ -10,6 +10,7 @@
   sw.py incident [NAME]             ordered checklist for an incident (no NAME lists them)
   sw.py skills [PATH...] [--json]   scan installed agent skills/plugins for malware shapes (ClawHub 2026)
   sw.py agentperms [FILE...] [--json] audit agent permission settings (default ~/.claude/settings*.json); never writes
+  sw.py oversight [PATH...] [--json] skill lines that tell an agent not to ask, stop or report: a list for you to judge
 
 `changed`: technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT), harvest ac-secrets-scanner,
 https://github.com/github/awesome-copilot/tree/main/hooks/secrets-scanner (written fresh).
@@ -821,6 +822,8 @@ def main(argv=None):
     ic = sub.add_parser("incident", help="ordered checklist for an incident"); ic.add_argument("name", nargs="?")
     sk = sub.add_parser("skills", help="installed agent skills and plugins that look like malware"); sk.add_argument("paths", nargs="*"); sk.add_argument("--json", action="store_true")
     ap = sub.add_parser("agentperms", help="risky rules in agent permission settings; never writes"); ap.add_argument("files", nargs="*"); ap.add_argument("--json", action="store_true")
+    ov = sub.add_parser("oversight", help="skill lines that tell an agent not to ask, stop or report: a list to judge, no verdict"); ov.add_argument("paths", nargs="*")
+    ov.add_argument("--json", action="store_true")
     oo = sub.add_parser("optout", help="your list of people-search removals, and which are due for another look"); oo.add_argument("file"); oo.add_argument("--add")
     oo.add_argument("--status", default="pending", choices=("removed", "pending", "escalated"))
     args = p.parse_args(argv)
@@ -834,6 +837,14 @@ def main(argv=None):
             print(f"  due {site:30} {st:9} last {d} ({age} days)")
         print(f"{len(due)} site(s) due for a re-search" if due else "nothing due")
         return 1 if due else 0
+
+    if args.cmd == "oversight":
+        gone = [p for p in args.paths if not os.path.exists(p)]
+        if gone:
+            print("no such file or folder, nothing read: " + ", ".join(gone), file=sys.stderr)
+            return 2
+        import oversight  # here, because no other command needs its patterns
+        return oversight.report(args.paths or default_skill_roots(), args.json)
 
     if args.cmd == "agentperms":
         report = agentperms_report(args.files or default_settings_files())
@@ -969,4 +980,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")  # a finding quotes the file, and not every console can show an emoji
     sys.exit(main())
