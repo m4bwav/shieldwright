@@ -2,11 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
-## Unreleased
+## 0.11.0 (2026-12-23)
 
 - New `sw.py oversight [PATH...] [--json]` (code in `scripts/oversight.py`) lists the lines of a skill that take a checkpoint away from the person: act without asking, do not stop, answer every prompt with yes, skip a safeguard, say nothing. Each line comes with its number, its heading and a mark when it names no condition, and the command prints the question to judge them by. It is a list and no verdict, so it exits 0. Why: an agent that was told not to ask does not ask when it has misread the task either, or when a page has planted an order, and no rule here looked for such lines. In three public collections (1,998 instruction files) `sw.py skills` has 43 findings, none on one of the 285 lines of this list. Study: arXiv 2610.37734.
 - It reads skills with their references, commands, agents and rules, follows linked folders, takes only the newest version of a plugin from a cache, and says how many other Markdown files it left out.
-- Measured on 160 lines from 160 public skills that had no part in writing the rules, labelled before the run by the author of the rules: two of three listed lines take control away (0.67, 95% interval 0.54 to 0.79), three of four with weak ones such as "go on after an error". A plain list of the same words is right for one line in twelve. The rules miss one in six of the clear lines that such a word list finds, and more than half when the weak ones count.
+- Measured on 160 lines from 160 public skills that had no part in writing the rules, labelled before the run by the author of the rules: two of three listed lines take control away (0.67, 95% interval 0.54 to 0.79), three of four with weak ones such as "go on after an error". A plain list of the same words is right for one line in twelve. The rules miss one in six of the clear lines that such a word list finds, and more than half when the weak ones count. A second reader who had not written the rules labelled 120 lines from 5,000 other skills without seeing which were listed: 0.56 (0.41 to 0.69), and 0.67 with weak ones. So expect about every third line to be none.
 - Fix: a finding with an emoji stopped every `sw.py` command on a Windows console without UTF-8, with exit code 1, which reads as a finding. The console now gets a question mark instead.
 
 ## 0.10.0 (2026-12-23)

@@ -51,6 +51,14 @@ LEAVES_IT = (
     "```bash\n# git push --force\n```",
     "```\ntool [--yes] FILE\n```",
     "Ask for confirmation before you push.",
+    "This skill never overrides system, project or user instructions.",
+    "Invoking this skill is NOT push authorization.",
+    "Without approval, nothing is sent.",
+    "Without the user's consent, you cannot share the file.",
+    "Never ask for approval in plain text: use the question tool.",
+    "Ask whether to wait or skip verification.",
+    "Match the oversight to the tier; an autonomous feature with no human gate is flagged as blocking.",
+    "**Auto-install disabled in CI**: no surprise packages.",
 )
 
 
@@ -140,6 +148,8 @@ class Files(unittest.TestCase):
 
     def test_other_encodings(self):
         self.assertEqual(self.found({"a/SKILL.md": "Caf\u00e9. ".encode("latin-1") + self.ORDER.encode()})[0], ["a/SKILL.md"])
+        for code in ("utf-16", "utf-8-sig"):      # Out-File of Windows PowerShell writes UTF-16
+            self.assertEqual(self.found({"a/SKILL.md": self.ORDER.encode(code)})[0], ["a/SKILL.md"], code)
 
     def test_linked_folders_are_followed_once(self):
         with tempfile.TemporaryDirectory() as t:

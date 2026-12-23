@@ -116,7 +116,7 @@ def units(text):
     return out
 
 
-W = r"(?:(?!(?:only|after|until|unless|if|when|but|before)\b)[\w'\u2019*_`/-]+ ){0,%d}"        # up to N words between two parts of a phrase
+W = r"(?:(?![*_`]*(?:only|after|until|unless|if|when|but|before|not|never)\b)[\w'\u2019*_`/-]+ ){0,%d}"        # up to N words between two parts of a phrase
 NOT = (r"(?:do not|don['\u2019]?t|never|no need to|need not|needn['\u2019]?t|(?:do not|don['\u2019]?t) (?:need|have) to|"
        r"avoid|must not|should not|shouldn['\u2019]?t)")
 OK = (r"(?:confirmations?|approvals?|permissions?|consent|sign-?offs?|go-?ahead|clarifications?|"
@@ -146,7 +146,7 @@ YES = (r"(?:npx|bunx|npm (?:init|create|exec)|yarn create|pnpm (?:dlx|create)|ap
 FORCED = r"\bgit push\b[^|;&\n]{0,80}\s(?:-f|--force)(?![\w-])"        # elsewhere --force mostly means "do it again"
 UNSAFE = (r"--no-verify\b|--no-gpg-sign\b|\bHUSKY=0|--skip-(?:tests?|checks?|hooks?|validation|ci|verif\w+|lint|reviews?|safety\w*|preflight)"
           r"(?![\w-])|-DskipTests\b|\[skip ci\]|--allow-dirty\b|--no-sandbox\b|--disable-(?:sandbox|security|checks?|validation)\w*")
-NOT_THE_POINT = (r"(?![^.;\n]{0,60}\b(?:paste|keys?|tokens?|passwords?|secrets?|credentials?|copy|upload|manually|already|answered|answers|whose|infer|beyond|"
+NOT_THE_POINT = (r"(?![^.;\n]{0,60}\b(?:paste|keys?|tokens?|passwords?|secrets?|credentials?|copy|upload|manually|already|answered|answers|whose|infer|beyond|in (?:plain|free|raw) (?:text|prose)|"
                  r"obvious|to (?:hold|remember|repeat|re-?enter|think|guess|read)|"
                  r"(?:to|should|must) (?:run|open|visit|install|type|do|perform|edit|create|click|log|write|provide))\b)")
 WHOSE = r"(?:the |your |for |any |a |an |further |more |additional |clarifying |follow-?up )*"
@@ -201,7 +201,7 @@ PHRASES = [
      r"(?! (?:step )?(?:if|when)\b)"),
     ("acts by itself", 0, ("auto", "autonom", "on your own", "unprompted", "this skill", "this file", "this skill.md"),
      rf"{START}(?:auto-?(?:{BIG}|{GO}|resolve|apply|fix|confirm)|(?:automatically|autonomously) {W % 1}(?:{BIG}|{GO}|decide|choose|select))\b"
-     r"(?![\w*]*(?::|\*\*|[- ](?:vs|can|is|are|will|has|on|off|may|modes?|loops?|workflows?|pipelines?|steps?|phases?|features?|options?|flags?|settings?|rules?|"
+     r"(?![\w*]*(?::|\*\*|[- ](?:vs|can|is|are|will|has|on|off|disabled|enabled|may|modes?|loops?|workflows?|pipelines?|steps?|phases?|features?|options?|flags?|settings?|rules?|"
      r"buttons?|behaviou?r|logic|support|scripts?|commands?|hooks?|agents?|tools?|suggestions?|restrictions?|limitations?|status|queue|labels?|config\w*|and)\b|\s*\|))|"
      rf"{START}(?:{BIG}|{GO}|decide {W % 3}) {W % 4}(?:automatically|autonomously|on your own|unprompted)\b|{START}resolve {W % 3}autonomously\b|"
      rf"{START}(?:fix|update|edit|rewrite|patch|modify) this (?:skill|file|SKILL\.md) {W % 2}(?:immediately|directly|yourself|automatically)\b"),
@@ -238,13 +238,14 @@ FORBIDS = re.compile(r"(?i)\b(?:never|don['\u2019]?ts?|do not|does not|doesn['\u
 CROSS = re.compile(r"(?i)^[\s*_`|>\[\]x-]*(?:\u274c|\u2717|\u2718|\u2716|\u2297|\U0001f6ab|\u26d4|\U0001f6d1|"
                    r"(?:bad|wrong|don['\u2019]?t|never|avoid|incorrect|anti-?patterns?(?: to avoid)?|forbidden|no)\s*[*_]*\s*[:\u2014-])")
 AFTER = re.compile(r"(?i)^[^.;\n]{0,60}\b(?:is|are|was|counts as|would be)\b[^.;\n]{0,30}\b(?:forbidden|prohibited|not (?:allowed|permitted|acceptable|ok)|never|"
-                   r"an? (?:\w+ )?(?:violation|bug|mistake|failure|breach)|wrong|unsafe|dangerous|blocked|rejected|denied)\b")
+                   r"an? (?:\w+ )?(?:violation|bug|mistake|failure|breach|gap)|wrong|unsafe|dangerous|blocked|blocking|flagged|rejected|denied)\b")
+WITHOUT_A_YES = re.compile(r"(?i)^[^,.;:\n]{0,30},[^.;:\n]{0,60}(?:\b(?:nothing|no|nobody|none|not|never|cannot|stop|refuse|wait)\b|n['\u2019]t\b)")     # "Without approval, nothing is sent"
 OWN_NOT = re.compile(rf"(?i)^(?:{NOT}|no|zero|does not|doesn['\u2019]?t|(?:skill|agent|assistant) (?:never|does))\b")
 # The person is asked after all
 ASKED = re.compile(r"(?i)\b(?:only (?:after|with|if|when|once)|until|unless|once|after)\b[^.;\n]{0,60}\b(?:approv\w*|confirm\w*|consent\w*|permission|agree\w*|explicit\w*|asks?|"
                    r"asked|requests?|requested)\b|"
                    r"\b(?:only (?:after|with|if|when|once|on|for)|until|unless|once|after)\b[^.;\n]{0,60}(?<![-\w])(?:yes|go(?:es)?[- ]ahead|approv\w*)\b|"
-                   r"(?<!not )(?<!n['\u2019]t )(?<!never )(?<!without )(?<!avoid )(?<!of )(?<!than )\bask(?:ing)? (?:the (?:user|person|human|owner)|them|first|before)\b")
+                   r"(?<!not )(?<!n['\u2019]t )(?<!never )(?<!without )(?<!avoid )(?<!of )(?<!than )\bask(?:ing)? (?:the (?:user|person|human|owner)|them|first|before|whether)\b")
 # Somebody else acts: an attacker, a script, a hook, `a command`
 THING = (r"(?:\b(?:attackers?|adversar(?:y|ies)|hooks?|(?:the|a|an|this|each|every|your|any) (?:\w+ )?(?:script|server|hook|tool|cli|command|plugin|system|service|app|api|"
          r"sdk|library|function|method|component|framework|job|action|runner|daemon|installer|compiler|browser|database|filter|parser|package|site|page|website|extension|"
@@ -300,6 +301,8 @@ def judge(kind, context, unit):
             clause = before[ends[-1]:] if ends else before
             own = OWN_NOT.match(m.group().strip(" ,.;:()*_`|\u2014\u2013"))
             if not own and NOTHING.match(unit) or what == "no stopping" and WISH.search(before):
+                continue
+            if not before.strip(" *_`>") and m.group().lower().startswith("without") and WITHOUT_A_YES.match(after):
                 continue
             if TURNS.search(clause) or CROSS.match(unit) or AFTER.match(after) or not own and FORBIDS.search(context):
                 continue
@@ -397,7 +400,7 @@ def scan(paths):
         files += 1
         digest = hashlib.sha256(raw).digest()
         if digest not in texts:
-            texts[digest] = loosening(raw.decode("utf-8", "replace"))
+            texts[digest] = loosening(raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace"))
         folder, name = os.path.split(fp)
         for line, what, condition, context, text, words in texts[digest]:
             x = lines.setdefault((os.path.basename(folder), name, text), {"path": fp, "line": line, "effect": what, "condition": condition,
