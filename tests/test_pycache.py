@@ -1,4 +1,5 @@
 """A Python cache that says something else than the source beside it. Every cache here is made at run time and only prints."""
+# harvestwright: 2610.10612 https://arxiv.org/abs/2610.10612 tier - 2026-12-22
 import importlib.util
 import io
 import json
