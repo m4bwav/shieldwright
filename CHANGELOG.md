@@ -1,5 +1,7 @@
 # Changelog
 
+Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
+
 ## Unreleased
 
 - `sw.py skills` compares every Python cache with its source (code in `scripts/pycache.py`). HIGH `cache-differs`: Python runs `__pycache__/x.cpython-314.pyc` instead of `x.py` when the header fits, and anybody can write a fitting header. The source is compiled again by the Python that the cache is for, and the two are compared; nothing from a cache is run. New too: HIGH `code-without-source` (a `.pyc` alone, which Python imports) and warn `native-before-source` (`x.pyd` or `x.so` beside `x.py` goes first). Why: the scan stepped over `__pycache__` without a word, as seven public scanners did in the study that showed it (arXiv 2610.10612). Measured: 100 skills of other people with a planted cache, 0 found before and 100 now; 1,243 honest caches under the installed skills and 573 of Python's own library, none called false.
