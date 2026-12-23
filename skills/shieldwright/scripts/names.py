@@ -36,7 +36,7 @@ _BEFORE = re.compile(r"(?i)\W*|\d+\.|sudo|doas|env|time|exec|cmd(?:\.exe)?|/c|RU
 _SENTENCE = set("a an and are as at by does for from if in into is it its listed must needed of on once only or so that the then this to unless until via when which will with you your".split())
 _BUT_NOT = re.compile(r"(?i)\b(?:not|never|don't|avoid|no longer|instead of|deprecated)\b")
 _STAND_IN = re.compile(r"(?i)(?:.*[^a-z0-9])?(?:your\w*|my(?:org|repo|app|project|package|company)?|example|sample|placeholder|acme|foo|bar|baz|xxx+)(?:[^a-z0-9].*)?|some-[\w-]+|"
-                       r"(?:(?:the|a|an|this|new|other|any)-)?(?:org|owner|user|username|company|scope|packages?|pkg|name|repo|repository|project|module|library|lib|tool|author|plugin)"
+                       r"(?:(?:the|a|an|this|new|other|any)-)?(?:org|owner|user|username|company|scope|packages?|pkg|name|repo|repository|project|collection|module|library|lib|tool|author|plugin)"
                        r"(?:-(?:name|a|b|x|\d+))*")
 _STAND_IN_HOST = re.compile(r"(?:your|my|example|sample|some|test|dummy|fake|internal)[\w-]*|api|app|site|website|service|server|host|domain|company|partner|customer|client|"
                             r"[a-z]|acme|contoso|fabrikam|foo|bar|baz|evil|attacker|malicious|corp|org|vendor")
@@ -89,10 +89,9 @@ def _name(word, registry):
     bare = re.split(r"(?<!^)@|[<>=!~^]=?", word)[0].rstrip(".")
     if not re.fullmatch(_SHAPE[registry], bare) or bare.isdigit() or any(map(_STAND_IN.fullmatch, bare.lstrip("@").split("/"))):
         return ""
-    if registry != "pypi":
-        return bare
-    ours = {x.lower() for x in getattr(sys, "stdlib_module_names", ())}             # PyPI gives these to nobody
-    return "" if bare.lower() in ours else re.sub(r"[-_.]+", "-", bare).lower()
+    if registry == "pypi":                          # it gives the names of the standard library to nobody
+        bare = "" if bare.lower() in getattr(sys, "stdlib_module_names", ()) else re.sub(r"[-_.]+", "-", bare).lower()
+    return bare
 
 
 def _from_command(words):
@@ -114,6 +113,7 @@ def _from_command(words):
     return []
 
 
+@functools.lru_cache(None)                          # each version of a plugin brings the same files again
 def find(text, kind="prose"):
     """{(registry, name): (first line, in a command)} for one file. Registries: pypi, npm, crates, github (owner/repository), host."""
     out, commands = {}, [(text.count("\n", 0, m.start()) + 1, m[1] + " " + m[2], True) for m in _CONFIG.finditer(text)]
@@ -148,7 +148,7 @@ class NoAnswer(Exception):
 
 
 def status(url, method="HEAD"):
-    """(HTTP status, body). 404 is an answer; whatever else goes wrong is not."""
+    """(HTTP status, body). 404 is an answer; whatever else goes wrong is not. The only place that sends a name anywhere, beside resolves()."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, method=method, headers={"User-Agent": "shieldwright"}), timeout=20) as r:
             return r.status, r.read(2_000_000) if method == "GET" else b""
@@ -240,7 +240,7 @@ KINDS = {**dict.fromkeys((".md", ".mdc", ".prompt", ".txt", ""), "prose"), **dic
 
 def gather(roots):
     """({key: [(path, line, in a command), ...]}, number of files). Lock files name what was installed once, not what to install."""
-    found, files, texts = {}, 0, {}
+    found, files = {}, 0
     for root in roots:
         for d, dirs, names in [(os.path.dirname(root), [], [os.path.basename(root)])] if os.path.isfile(root) else os.walk(root):
             dirs[:] = sorted(x for x in dirs if x not in (".git", "node_modules", ".venv", "venv", "__pycache__"))
@@ -253,9 +253,7 @@ def gather(roots):
                 except OSError:
                     continue
                 files += 1
-                if (kind, text) not in texts:       # each version of a plugin brings the same files again
-                    texts[kind, text] = find(text, kind)
-                for key, (line, command) in texts[kind, text].items():
+                for key, (line, command) in find(text, kind).items():
                     found.setdefault(key, []).append((fp, line, command))
     return found, files
 
