@@ -20,6 +20,7 @@ import argparse, base64, fnmatch, getpass, hashlib, json, os, re, shutil, subpro
 
 import encoded
 import pycache
+import sidedoors
 
 # --- repo scan ---------------------------------------------------------------
 RULES = [
@@ -660,7 +661,6 @@ def scan_skills(roots, notes=None):
 SECRET_DENY = {"Read(**/.env*)": ("/p/.env", "~/p/.env.local"), "Read(**/.ssh/**)": ("/home/u/.ssh/config", "~/.ssh/config"),
                "Read(**/*.pem)": ("/p/server.pem",), "Read(**/*id_rsa*)": ("/home/u/.ssh/id_rsa", "~/.ssh/id_rsa"),
                "Read(**/*.key)": ("/p/tls.key",), "Read(**/credentials*)": ("/home/u/.aws/credentials",)}
-BASH_WIDE = {"Bash", "Bash(*)", "Bash(**)", "Bash(:*)", "Bash(*:*)", "Bash(*:**)"}
 
 
 def _read_covers(rule, probes):
@@ -669,20 +669,33 @@ def _read_covers(rule, probes):
 
 
 def agentperms_findings(data):
-    """Findings for one parsed settings dict: (severity, code, detail), and the deny rules to suggest."""
+    """Findings for one parsed settings dict: (severity, code, detail), the deny rules to suggest, and the ask rules."""
     perms = data.get("permissions") or {}
     if not isinstance(perms, dict):
-        return [("high", "schema", "permissions is not an object")], list(SECRET_DENY)
+        return [("high", "schema", "permissions is not an object")], list(SECRET_DENY), []
     out, lists = [], {}
-    for k in ("allow", "deny"):
+    for k in ("allow", "deny", "ask"):
         v = perms.get(k) or []
         if not isinstance(v, list) or not all(isinstance(r, str) for r in v):
             out.append(("high", "schema", f"permissions.{k} is not a list of strings"))
             v = []
         lists[k] = v
     allow, deny = lists["allow"], lists["deny"]
-    wide = [r for r in allow if r.replace(" ", "") in BASH_WIDE]
-    out.append(("high", "bash-wide-open", "allow has " + ", ".join(wide)) if wide else ("ok", "bash-wide-open", "no blanket Bash allow"))
+    wide, more, ask = [], {}, []
+    for r in dict.fromkeys(allow):
+        kind, line, way, does = sidedoors.through(r, deny + lists["ask"]) or ("", "", "", "")
+        if kind == "all":
+            wide.append(r)
+        elif kind:
+            label = "rule-side-door" if kind == "door" or does.startswith("writes") else "rule-runs-anything"
+            more.setdefault((label, way, does), []).append((r, line))
+            if r.split("(")[-1].startswith("git ") and "--output" in line:
+                ask = ["Bash(git *--output*)"]
+    out.append(("high", "bash-wide-open", "any command is allowed by " + ", ".join(wide)) if wide else ("ok", "bash-wide-open", "no blanket Bash allow"))
+    for (label, way, does), rules in sorted(more.items(), key=lambda x: (x[0][0] != "rule-side-door", -len(x[1]))):
+        out.append(("warn", label, f"{rules[0][1]} {does}; allowed by " + ", ".join(r for r, _ in rules)))
+    if not more:
+        out.append(("ok", "rule-side-door", "no allow rule for a command with a known way out"))
     missing = [k for k, probes in SECRET_DENY.items() if not any(_read_covers(r, probes) for r in deny)]
     if len(missing) == len(SECRET_DENY):
         out.append(("high", "no-secret-deny", "no Read deny rule for .env, .ssh or key files"))
@@ -700,7 +713,7 @@ def agentperms_findings(data):
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     pre = hooks.get("PreToolUse")
     out.append(("ok" if pre else "warn", "no-pretooluse-hook", "PreToolUse hook present" if pre else "no PreToolUse hook"))
-    return out, missing
+    return out, missing, ask
 
 
 def default_settings_files():
@@ -715,10 +728,10 @@ def agentperms_report(files):
         try:
             with open(fp, encoding="utf-8") as f:
                 data = json.load(f)
-            finds, missing = agentperms_findings(data if isinstance(data, dict) else {})
+            finds, missing, ask = agentperms_findings(data if isinstance(data, dict) else {})
         except (OSError, ValueError) as e:
-            finds, missing = [("high", "unreadable", f"{type(e).__name__}: {e}")], []
-        report[fp] = {"findings": finds, "suggested_deny": missing}
+            finds, missing, ask = [("high", "unreadable", f"{type(e).__name__}: {e}")], [], []
+        report[fp] = {"findings": finds, "suggested_deny": missing, "suggested_ask": ask}
     return report
 
 
@@ -784,7 +797,7 @@ def main(argv=None):
         report = agentperms_report(args.files or default_settings_files())
         if args.json:
             print(json.dumps({fp: {"findings": [dict(zip(("severity", "code", "detail"), f)) for f in r["findings"]],
-                                   "suggested_deny": r["suggested_deny"]} for fp, r in report.items()}, indent=1))
+                                   "suggested_deny": r["suggested_deny"], "suggested_ask": r["suggested_ask"]} for fp, r in report.items()}, indent=1))
         else:
             for fp, r in report.items():
                 print(fp)
@@ -792,6 +805,12 @@ def main(argv=None):
                     print(f"  {'HIGH' if sev == 'high' else sev:4} {code:20} {det}")
                 if r["suggested_deny"]:
                     print('  paste into permissions.deny: ' + json.dumps(r["suggested_deny"]))
+                if r["suggested_ask"]:
+                    print('  paste into permissions.ask: ' + json.dumps(r["suggested_ask"]))
+            if any(f[1] in ("rule-side-door", "rule-runs-anything") and f[0] == "warn" for r in report.values() for f in r["findings"]):
+                print("rule-side-door, rule-runs-anything: such a rule approves more than the command it names, without a question. Auto mode does not check it either; "
+                      "it sets aside only broad rules such as interpreters, wrappers and package runners. ls, cat, grep, find, head, tail, wc and the read-only forms "
+                      "of git run without any rule: remove theirs. For the others allow the whole command, without a star.")
             print("read-only: nothing was changed; apply rules yourself (agents may not edit their own permissions).")
         return 1 if any(f[0] == "high" for r in report.values() for f in r["findings"]) else 0
 
