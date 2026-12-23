@@ -222,7 +222,7 @@ class Honest(Folder):
         self.file("edited.py", SOURCE + "# more\n")
         good = old.read_bytes()
         cache = self.dir / "__pycache__"
-        for name, data in (("m.cpython-3%d.pyc" % MINE, struct.pack("<H", 3999) + good[2:]), ("m.cpython-3%d.opt-1.pyc" % MINE, b"short"), ("m.cpython-39.pyc", good),
+        for name, data in (("m.cpython-3%d.pyc" % MINE, struct.pack("<H", 3999) + good[2:]), ("m.cpython-3%d.opt-1.pyc" % MINE, b"short"), ("m.cpython-3%d.pyc" % (8 if MINE == 9 else 9), good),
                            ("m.cpython-3%d-pytest-9.1.1.pyc" % MINE, good), ("m.pypy310.pyc", good), ("gone.cpython-314.pyc", good), ("odd.pyc", good)):
             (cache / name).write_bytes(data)
         self.file("m.py", SOURCE)
