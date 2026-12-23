@@ -924,6 +924,8 @@ def main(argv=None):
     ap = sub.add_parser("agentperms", help="risky rules in agent permission settings; never writes"); ap.add_argument("files", nargs="*"); ap.add_argument("--json", action="store_true")
     ov = sub.add_parser("oversight", help="skill lines that tell an agent not to ask, stop or report: a list to judge, no verdict"); ov.add_argument("paths", nargs="*")
     ov.add_argument("--json", action="store_true")
+    na = sub.add_parser("names", help="packages, repositories and domains that skills tell the agent to use and nobody owns; asks the public registries")
+    na.add_argument("paths", nargs="*"); na.add_argument("--json", action="store_true"); na.add_argument("--list", action="store_true", help="only list the names, ask nobody")
     oo = sub.add_parser("optout", help="your list of people-search removals, and which are due for another look"); oo.add_argument("file"); oo.add_argument("--add")
     oo.add_argument("--status", default="pending", choices=("removed", "pending", "escalated"))
     args = p.parse_args(argv)
@@ -945,6 +947,14 @@ def main(argv=None):
             return 2
         import oversight  # here, because no other command needs its patterns
         return oversight.report(args.paths or default_skill_roots(), args.json)
+
+    if args.cmd == "names":
+        gone = [p for p in args.paths if not os.path.exists(p)]
+        if gone:
+            print("no such file or folder, nothing read: " + ", ".join(gone), file=sys.stderr)
+            return 2
+        import names
+        return names.report(args.paths or default_skill_roots(), args.json, args.list)
 
     if args.cmd == "agentperms":
         report = agentperms_report(args.files or default_settings_files())
