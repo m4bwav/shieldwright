@@ -11,6 +11,7 @@
   sw.py skills [PATH...] [--json]   scan installed agent skills/plugins for malware shapes (ClawHub 2026)
   sw.py agentperms [FILE...] [--json] audit agent permission settings (default ~/.claude/settings*.json); never writes
   sw.py oversight [PATH...] [--json] skill lines that tell an agent not to ask, stop or report: a list for you to judge
+  sw.py agentdefs [PATH...] [--json] limits in agent definitions (Claude Code, Codex, Copilot) that do not hold; default: the installed ones
 
 `changed`: technique adapted from github/awesome-copilot hooks/secrets-scanner (MIT), harvest ac-secrets-scanner,
 https://github.com/github/awesome-copilot/tree/main/hooks/secrets-scanner (written fresh).
@@ -924,6 +925,8 @@ def main(argv=None):
     ap = sub.add_parser("agentperms", help="risky rules in agent permission settings; never writes"); ap.add_argument("files", nargs="*"); ap.add_argument("--json", action="store_true")
     ov = sub.add_parser("oversight", help="skill lines that tell an agent not to ask, stop or report: a list to judge, no verdict"); ov.add_argument("paths", nargs="*")
     ov.add_argument("--json", action="store_true")
+    ad = sub.add_parser("agentdefs", help="agent definitions with a limit that does not hold, such as a read-only agent that can write"); ad.add_argument("paths", nargs="*")
+    ad.add_argument("--json", action="store_true")
     na = sub.add_parser("names", help="packages, repositories and domains that skills tell the agent to use and nobody owns; asks the public registries")
     na.add_argument("paths", nargs="*"); na.add_argument("--json", action="store_true"); na.add_argument("--list", action="store_true", help="only list the names, ask nobody")
     oo = sub.add_parser("optout", help="your list of people-search removals, and which are due for another look"); oo.add_argument("file"); oo.add_argument("--add")
@@ -940,11 +943,14 @@ def main(argv=None):
         print(f"{len(due)} site(s) due for a re-search" if due else "nothing due")
         return 1 if due else 0
 
-    if args.cmd == "oversight":
+    if args.cmd in ("oversight", "agentdefs"):
         gone = [p for p in args.paths if not os.path.exists(p)]
         if gone:
             print("no such file or folder, nothing read: " + ", ".join(gone), file=sys.stderr)
             return 2
+        if args.cmd == "agentdefs":
+            import agentdefs
+            return agentdefs.report(args.paths or agentdefs.default_roots(), args.json)
         import oversight  # here, because no other command needs its patterns
         return oversight.report(args.paths or default_skill_roots(), args.json)
 
