@@ -43,6 +43,7 @@ Standard library only, read-only. Exit 1 means findings (for `gh`: vulnerability
 | `sw.py agentperms [FILE...]` | read-only audit of agent permission settings (default ~/.claude/settings.json): blanket Bash allow, allow rules that let more through than the command they name (`git log *` also allows `--output=FILE`), no deny for secret files, bypassPermissions, no network allowlist, no PreToolUse hook; prints deny and ask rules to paste; exit 1 on a HIGH |
 | `sw.py oversight [PATH...]` | lists the lines of a skill, or of the installed ones, that tell the agent to act without asking, not to stop, to answer every prompt with yes or to say nothing, and prints the question to judge them by; a list and no verdict, exit 0 |
 | `sw.py agentdefs [PATH...]` | agent definitions of Claude Code, Codex and Copilot whose limits do not hold: a sandbox setting or a field name the product does not read there, or "read-only" in the text beside tools that write; exit 1 on a finding |
+| `sw.py names [PATH...]` | packages (PyPI, npm, crates.io), GitHub repositories and domains that a skill tells the agent to use and that nobody owns, so that anyone could take them; asks the public registries, `--list` asks nobody; exit 1 on a HIGH line, 2 when no registry answered |
 | `sw.py incident [NAME]` | ordered steps for token-in-commit, clicked-link, account-taken-over, lost-phone, ransom-note, sextortion-email |
 
 The agent never runs history rewrites, force-pushes or revocations itself; it prints them for you.
