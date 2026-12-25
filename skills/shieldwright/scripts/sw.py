@@ -929,6 +929,8 @@ def main(argv=None):
     ad.add_argument("--json", action="store_true")
     na = sub.add_parser("names", help="packages, repositories and domains that skills tell the agent to use and nobody owns; asks the public registries")
     na.add_argument("paths", nargs="*"); na.add_argument("--json", action="store_true"); na.add_argument("--list", action="store_true", help="only list the names, ask nobody")
+    gc = sub.add_parser("gitconfig", help="programs that a folder's own .git would start, for a folder that somebody sent you")
+    gc.add_argument("paths", nargs="+"); gc.add_argument("--json", action="store_true")
     oo = sub.add_parser("optout", help="your list of people-search removals, and which are due for another look"); oo.add_argument("file"); oo.add_argument("--add")
     oo.add_argument("--status", default="pending", choices=("removed", "pending", "escalated"))
     args = p.parse_args(argv)
@@ -953,6 +955,14 @@ def main(argv=None):
             return agentdefs.report(args.paths or agentdefs.default_roots(), args.json)
         import oversight  # here, because no other command needs its patterns
         return oversight.report(args.paths or default_skill_roots(), args.json)
+
+    if args.cmd == "gitconfig":
+        gone = [p for p in args.paths if not os.path.isdir(p)]
+        if gone:
+            print("no such folder, nothing read: " + ", ".join(gone), file=sys.stderr)
+            return 2
+        import gitstarts
+        return gitstarts.report(args.paths, args.json)
 
     if args.cmd == "names":
         gone = [p for p in args.paths if not os.path.exists(p)]

@@ -35,6 +35,13 @@ Testing:
 
 - arXiv, "agent skills" with malicious or injection, since the last check.
 
+### R-20261225-1 · 2026-12-25 · What a folder's own .git starts
+
+- Source: https://github.com/microsoft/FreeHand at 0971815 (MIT), docs/security.md and src/freehand/workbench.py: its Git panel reads a folder without hooks, content filters, signature checks or a file watcher that the repository's config names.
+- Measured on Git for Windows 2.55.0 with a harmless marker program, 23 keys and 11 commands. `git status` started it for core.fsmonitor, core.hooksPath, filter.*.clean, filter.*.process, hook.*.command and through include.path; `git diff` also for diff.external, diff.*.command and diff.*.textconv; `git fetch` for core.sshCommand.
+- Not started without a terminal or a remote sign-in: pagers, editors, core.askPass, credential.helper, gpg.program, aliases. They are warnings, because a person at a terminal does start them.
+- Applied: 0.12.0
+
 ### R-20261221-1 · 2026-12-21 · GitHub App tokens changed shape and the scanner missed them
 - Summary: Installation tokens, `GITHUB_TOKEN` included, are `ghs_APPID_JWT`, about 520 characters; the rollout finished on 2026-10-02. The built-in rule and the gitleaks 8.30.1 rule both need 36 letters or digits right after `ghs_`, so both miss the new form. `gh` 2.108 asks for expiring tokens at sign-in since 2026-12-16; npm ends direct publishing with bypass-2FA tokens on 2027-02-28.
 - Track: subject

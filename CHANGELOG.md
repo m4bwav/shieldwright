@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.12.0 (2026-12-25)
+
+- New `sw.py gitconfig PATH... [--json]` (code in `scripts/gitstarts.py`): the programs that a folder's own `.git` would start. A repository's config and hooks can name programs, and Git starts some of them for a plain `git status`, which editors and coding agents run by themselves when a folder is opened. `git clone` never brings such settings along; a zip, a stick or a shared folder does. HIGH is what starts without being asked for (`core.fsmonitor`, hooks, content filters, external diff, ssh command, an `ext::` address, settings from a network share), warn is what waits for its command (an alias, a pager, a signature program). Bare repositories, submodules, `.git` files and included files are read too. It asks Git to parse one file at a time from an empty folder and runs nothing of the repository.
+- Which keys count was measured, 23 keys against 11 commands on Git for Windows 2.55: `git status` started a program for core.fsmonitor, core.hooksPath, a filter's clean or process, a hook set in the config, and any of these through include.path. The idea is from FreeHand's Git panel (Microsoft, MIT), which switches these off when it reads a folder.
+
 ## 0.11.0 (2026-12-23)
 
 - New `sw.py oversight [PATH...] [--json]` (code in `scripts/oversight.py`) lists the lines of a skill that take a checkpoint away from the person: act without asking, do not stop, answer every prompt with yes, skip a safeguard, say nothing. Each line comes with its number, its heading and a mark when it names no condition, and the command prints the question to judge them by. It is a list and no verdict, so it exits 0. Why: an agent that was told not to ask does not ask when it has misread the task either, or when a page has planted an order, and no rule here looked for such lines. In three public collections (1,998 instruction files) `sw.py skills` has 43 findings, none on one of the 285 lines of this list. Study: arXiv 2610.37734.
