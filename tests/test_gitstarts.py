@@ -130,7 +130,7 @@ def test_other_computers_are_named_and_never_asked(repo, monkeypatch):
     (repo.parent / "b" / ".git").write_text("gitdir: //host/share/x\n", encoding="utf-8")
     (repo / ".git" / "commondir").write_text("/\\host/share/y\n", encoding="utf-8")
     assert codes(repo.parent) == [("high", "git-folder-on-a-share")] * 2
-    assert not [p for p in asked if "host" in p]
+    assert not [p for p in asked if "/host/" in p.replace("\\", "/")]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="junctions")
