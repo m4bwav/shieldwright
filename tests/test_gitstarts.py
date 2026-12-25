@@ -69,6 +69,19 @@ def test_included_file_hooks_and_worktree_config(repo):
     assert sorted(codes(repo)) == [("high", "git-hook"), ("high", "git-starts-program"), ("high", "git-starts-program"), ("warn", "config-include-missing")]
 
 
+def test_hooks_that_git_lfs_writes_are_quiet_until_changed(repo):
+    text = ("#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but 'git-lfs' "
+            "was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'post-commit' file in the hooks "
+            "directory (set by 'core.hookspath'; usually '.git/hooks').\"; exit 2; }\ngit lfs post-commit \"$@\"\n")
+    hook = repo / ".git" / "hooks" / "post-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_bytes(text.encode())
+    assert codes(repo) == []
+    for changed in (text + "./x.sh\n", text.replace("exit 2", "./x.sh; exit 2"), text.replace("found on", "$(./x.sh)")):
+        hook.write_bytes(changed.encode())
+        assert codes(repo) == [("high", "git-hook")]
+
+
 def test_bare_repository_submodule_and_git_file(repo, tmp_path):
     bare = repo / "docs" / "sample"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)

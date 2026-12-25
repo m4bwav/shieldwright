@@ -40,6 +40,8 @@ ON_USE = [
     (r"sendemail\..+", "send-email"),
 ]
 LFS = re.compile(r"git[- ]lfs (?:clean|smudge|filter-process)(?: --skip)?(?: -- %f| %f)?")
+# The hooks that Git LFS writes by itself into a repository that uses it: a test for git-lfs with its message, then the call.
+LFS_HOOK = re.compile(r"""#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 \|\| \{ (?:echo|printf) >&2(?: "(?:[^"`$\\\n]|\\n)*"){1,2}; exit 2; \}\ngit lfs (?:pre-push|post-checkout|post-commit|post-merge) "\$@"\s*""")
 MAX_INCLUDES = 20
 
 
@@ -135,6 +137,14 @@ def read_config(config, found, seen):
                 found.append(("warn", "config-include-missing", config, f"{key} = {value[:120]}  (would be read if the file appears)"))
 
 
+def is_lfs_hook(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return bool(LFS_HOOK.fullmatch(f.read(4096).replace("\r\n", "\n")))
+    except OSError:
+        return False
+
+
 def scan(root):
     """(repositories read, [(severity, code, file, detail)])"""
     found, folders = [], []
@@ -153,7 +163,8 @@ def scan(root):
             hooks = sorted(os.listdir(os.path.join(folder, "hooks")))
         except OSError:
             hooks = []
-        active = [h for h in hooks if not h.endswith(".sample") and os.path.isfile(os.path.join(folder, "hooks", h)) and re.fullmatch(r"[a-z0-9-]+(?:\.exe)?", h)]
+        active = [h for h in hooks if re.fullmatch(r"[a-z0-9-]+(?:\.exe)?", h) and os.path.isfile(os.path.join(folder, "hooks", h))
+                  and not is_lfs_hook(os.path.join(folder, "hooks", h))]
         if active:
             found.append(("high", "git-hook", os.path.join(folder, "hooks"), "Git runs: " + ", ".join(active)))
     return folders, sorted(set(found))
