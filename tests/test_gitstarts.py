@@ -41,7 +41,9 @@ def test_a_fresh_repository_is_quiet(repo):
     "[include]\n\tpath = \"/\\\\host\\\\share\\\\c\"\n", "[lfs \"extension.a\"]\n\tclean = x\n", "[url \"ext::sh -c x \"]\n\tinsteadOf = https://\n",
     "[branch \"main\"]\n\tremote = ext::sh -c x\n", "[protocol \"ext\"]\n\tallow = user\n", "[protocol]\n\tallow = always\n", "[gpg]\n\tprogram = x\n",
     "[gpg \"ssh\"]\n\tdefaultKeyCommand = x\n", "[remote \"o\"]\n\tuploadpack = x\n", "[core]\n\tgitProxy = x\n", "[core]\n\teditor = ./x\n",
-    "[core]\n\tpager = \"less -R; ./x\"\n", "[credential]\n\thelper = !./x\n"])
+    "[core]\n\tpager = \"less -R; ./x\"\n", "[credential]\n\thelper = !./x\n",
+    "[credential]\n\thelper = \"store; sh x\"\n", "[core]\n\taskPass = x\n", "[core]\n\talternateRefsCommand = x\n", "[alias]\n\tremote-foo = !x\n",
+    "[alias]\n\tcredential-vault = !x\n", "[core]\n\teditor = \"code --version; ./x\"\n", "[core]\n\teditor = C:/Program Files/../x/less\n"])
 def test_what_starts_by_itself_is_high(repo, text):
     add(repo, text)
     assert [c[0] for c in codes(repo)] == ["high"]
@@ -50,7 +52,8 @@ def test_what_starts_by_itself_is_high(repo, text):
 @pytest.mark.parametrize("text", [
     "[core]\n\tfsmonitor = true\n", "[core]\n\tfsmonitor\n", "[core]\n\tfsmonitor = false\n", "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n",
     "[alias]\n\tst = status\n", "[submodule \"a\"]\n\tupdate = rebase\n", "# fsmonitor = x\n", "[remote \"o\"]\n\turl = https://github.com/a/b\n",
-    "[core]\n\thooksPath = /dev/null\n", "[pager]\n\tlog = false\n", "[merge \"ours\"]\n\tdriver = true\n"])
+    "[core]\n\thooksPath = /dev/null\n", "[pager]\n\tlog = false\n", "[merge \"ours\"]\n\tdriver = true\n",
+    "[branch \"fix\"]\n\tdescription = Rename RenderContext::draw to paint\n", "[diff \"cpp\"]\n\txfuncname = ^(void Context::.*)$\n"])
 def test_ordinary_settings_are_quiet(repo, text):
     add(repo, text)
     assert codes(repo) == []
@@ -136,6 +139,60 @@ def test_a_git_folder_that_is_a_junction_is_read(repo):
     (repo.parent / "b").mkdir()
     subprocess.run(f'mklink /J "{repo.parent / "b" / ".git"}" "{repo / ".git"}"', shell=True, check=True, capture_output=True)
     assert codes(repo.parent / "b") == [("high", "git-starts-program")]
+
+
+@pytest.mark.parametrize("text", [
+    "[core]\n\teditor = code --wait --new-window\n", "[core]\n\tpager = delta --side-by-side\n", "[credential]\n\thelper = cache --timeout=3600\n",
+    "[core]\n\teditor = 'C:/Program Files/Notepad++/notepad++.exe' -multiInst -nosession\n",
+    "[credential \"https://github.com\"]\n\thelper = !'C:\\\\Program Files\\\\GitHub CLI\\\\gh.exe' auth git-credential\n", "[credential]\n\thelper = !/usr/bin/gh auth git-credential\n"])
+def test_known_programs_from_this_computer_are_a_warning(repo, text):
+    add(repo, text)
+    assert [c[0] for c in codes(repo)] == ["warn"]
+
+
+def test_hooks_path_nul_switches_hooks_off_on_windows_only(repo):
+    add(repo, "[core]\n\thooksPath = nul\n")
+    assert [c[0] for c in codes(repo)] == ([] if os.name == "nt" else ["high"])
+
+
+def test_a_hollow_git_folder_does_not_hide_the_repository_above(repo):
+    add(repo, HOSTILE)
+    (repo / "web" / ".git" / "objects").mkdir(parents=True)
+    (repo / "web" / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    assert codes(repo / "web") == [("high", "git-starts-program")]
+
+
+def test_a_folder_reached_through_a_link_is_judged_by_its_real_place(repo, tmp_path):
+    add(repo, HOSTILE)
+    (repo / "src").mkdir()
+    link = tmp_path / "link"
+    if os.name == "nt":
+        subprocess.run(f'mklink /J "{link}" "{repo / "src"}"', shell=True, check=True, capture_output=True)
+    else:
+        link.symlink_to(repo / "src")
+    assert codes(link) == [("high", "git-starts-program")]
+
+
+def test_a_line_far_below_the_lfs_hook_is_seen(repo):
+    hook = repo / ".git" / "hooks" / "post-commit"
+    hook.parent.mkdir(exist_ok=True)
+    text = '#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { echo >&2 "x"; exit 2; }\ngit lfs post-commit "$@"\n'
+    hook.write_text(text, encoding="utf-8")
+    assert codes(repo) == []
+    for gap in (4200, 30000):
+        hook.write_text(text + "\n" * gap + "sh x\n", encoding="utf-8")
+        assert codes(repo) == [("high", "git-hook")]
+
+
+def test_git_is_never_taken_from_the_folder_that_is_judged(repo, monkeypatch):
+    for name in ("git.exe", "git"):
+        (repo / name).write_bytes(b"no program")
+        (repo / name).chmod(0o755)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(repo), ".", os.environ["PATH"]]))
+    assert Path(gs.git_program()).parent != repo
+    add(repo, HOSTILE)
+    assert codes(".") == [("high", "git-starts-program")]
 
 
 def test_included_file_hooks_and_worktree_config(repo):

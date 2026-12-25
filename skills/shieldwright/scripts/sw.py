@@ -911,6 +911,7 @@ def optout(path, add=None, status="pending", today=None):
 
 
 def main(argv=None):
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # Windows: never take git.exe from the folder that is looked at
     p = argparse.ArgumentParser(prog="sw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("repo", help="secrets in a repository's history, workflow risks, keys behind a client-side prefix"); a.add_argument("path"); a.add_argument("--json", action="store_true")

@@ -32,10 +32,12 @@ AT_ONCE = [
     (r"gpg\.(?:.+\.)?program|gpg\.ssh\.defaultkeycommand", "commit, when signing is on, and signature checks"),
     (r"core\.pager|pager\..+", "log, diff, show in a terminal"),
     (r"core\.editor|sequence\.editor", "commit without a message, rebase"),
+    (r"core\.(?:askpass|alternaterefscommand)", "fetch, pull, push"),
+    (r"alias\.(?:remote|credential)-.+", "fetch, pull, push, when it starts with !"),
 ]
 ON_USE = [
     (r"alias\..+", "the alias, when it starts with !"),
-    (r"core\.(?:askpass|alternaterefscommand)|gc\.recentobjectshook", "a sign-in to a remote, or upkeep"),
+    (r"gc\.recentobjectshook", "upkeep"),
     (r"interactive\.difffilter", "add -p"),
     (r"credential\.(?:.+\.)?helper", "a sign-in to a remote"),
     (r"merge\..+\.driver", "merge"),
@@ -44,8 +46,12 @@ ON_USE = [
     (r"submodule\..+\.update", "submodule update, when it starts with !"),
     (r"sendemail\..+", "send-email"),
 ]
-# A pager or editor by its plain name comes from the PATH of this computer, not from the folder.
-PLAIN = re.compile(r"(?:less(?: -[FRXSiMQNJ]+)*|more|cat|delta|diff-so-fancy|vi|vim|nvim|nano|emacs|notepad|(?:code|codium|cursor|subl)(?: (?:--wait|-w|-n))*)(?:\.exe)?")
+# A pager, editor or sign-in helper by its plain name, or from the folder where installers put programs, does not come from
+# the project. Only options that are known to start nothing are let through.
+FROM = r"""(?:/usr/(?:local/)?bin/|/opt/homebrew/bin/|/snap/bin/|[a-z]:[\\/]+Program Files(?: \(x86\))?[\\/]+(?:[\w +.-]+[\\/]+)*)?"""
+PLAIN = re.compile(r"""(?i)(?P<q>["']?)""" + FROM.replace(" ", r"\ ") + r"""(?:less|more|cat|delta|diff-so-fancy|vi|vim|nvim|nano|emacs|notepad(?:\+\+)?|code|codium|cursor|subl)(?:\.exe)?(?P=q)
+    (?:\ (?:-[FRXSiMQNJ]+|--wait|-w|-n|--new-window|--reuse-window|--side-by-side|--line-numbers|--dark|--light|-multiInst|-notabbar|-nosession|-noPlugin))*""", re.X)
+PLAIN_HELPER = re.compile(r"""(?i)[\w-]+(?:\ --?[\w-]+(?:[=\ ][\w.,/~:\\-]+)?)*|!\ ?(?P<q>["']?)""" + FROM.replace(" ", r"\ ") + r"""gh(?:\.exe)?(?P=q)\ auth\ git-credential""", re.X)
 HOOKS = set("""applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit
     pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update reference-transaction
     push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist
@@ -64,10 +70,15 @@ def is_link(path):
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) in (0xA0000003, 0xA000000C)
 
 
+NAMED = []  # the share that the user asked to have read, if the folder to scan is on one
+
+
 def on_a_share(path):
     """Does this path, as written or through a link on the way, lead to another computer? Only links are looked at: opening
     such a path would already send the sign-in of this user there."""
     for _ in range(40):
+        if NAMED and os.path.normcase(os.path.abspath(path)).startswith(NAMED[0]):
+            return False
         if re.match(r"[\\/]{2}(?![?.][\\/](?:[a-zA-Z]:|Volume\{))", path):
             return True
         path, at, parts = os.path.abspath(path), "", []
@@ -128,33 +139,62 @@ def of_one(here, folders, files):
                 yield led_to(here, named[1]), "named by " + os.path.join(here, name)
 
 
+def valid(folder):
+    """Would Git take this for a repository? If not it goes on looking further up, so a hollow .git hides nothing."""
+    if on_a_share(folder):
+        return True
+    if not any(re.match(r"ref:\s*refs/|[0-9a-f]{40}", first_line(h)) for h in entries(folder, "head")):
+        return False
+    for shared in entries(folder, "commondir"):
+        folder = led_to(folder, first_line(shared))
+        if on_a_share(folder):
+            return True
+    return all(any(os.path.isdir(d) for d in entries(folder, name)) for name in ("objects", "refs"))
+
+
 def above(root):
     """The repository that Git finds from root when root has none of its own."""
     here = os.path.abspath(root)
     while True:
-        up = os.path.dirname(here)
-        try:
-            names = os.listdir(here)
-        except OSError:
-            names = []
-        folders = [n for n in names if n.lower() == ".git" and os.path.isdir(os.path.join(here, n))]
-        if folders and not is_link(os.path.join(here, folders[0])):
-            yield os.path.join(here, folders[0]), "repository"
+        for path in entries(here, ".git"):
+            if os.path.isfile(path):
+                named = re.match(r"gitdir:\s*(.+)", first_line(path))
+                if named:
+                    yield led_to(here, named[1]), "named by " + path
+                return
+            if valid(path):
+                yield path, "repository"
+                return
+        if valid(here):
+            yield here, "repository"
             return
-        held = list(of_one(here, folders + [n for n in names if n.lower() == "objects"], [n for n in names if n.lower() in (".git", "head", "commondir")]))
-        if held or up == here:
-            yield from held
+        if os.path.dirname(here) == here:
             return
-        here = up
+        here = os.path.dirname(here)
 
 
 def find(root):
     """(git folder, how it was found) for every repository in root and the one that root is part of. Links are not
     followed, but for a .git that is one."""
     yield from above(root)
+    if os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.abspath(root)):
+        yield from above(os.path.realpath(root))  # Git goes by the real path of a folder reached through a link
     for here, folders, files in os.walk(root):
         yield from of_one(here, folders, files)
         folders[:] = [f for f in folders if not is_link(os.path.join(here, f))]
+
+
+def git_program():
+    """git by its full path. Windows looks in the current folder first, and that may be the folder to be judged."""
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip('"')
+        if os.path.isabs(folder) and os.path.normcase(os.path.realpath(folder)) != here:
+            for name in ("git.exe",) if os.name == "nt" else ("git",):
+                path = os.path.join(folder, name)
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    return path
+    raise SystemExit("git not found on PATH, and it is needed to read the settings; nothing was read")
 
 
 def settings(config):
@@ -162,7 +202,7 @@ def settings(config):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     with tempfile.TemporaryDirectory() as empty:
         try:
-            done = subprocess.run(["git", "config", "--file", os.path.abspath(config), "--no-includes", "-z", "--list"], cwd=empty,
+            done = subprocess.run([git_program(), "config", "--file", os.path.abspath(config), "--no-includes", "-z", "--list"], cwd=empty,
                                   env=dict(env, GIT_CEILING_DIRECTORIES=os.path.dirname(empty)), capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -181,20 +221,21 @@ def judge(key, value):
                 continue
             if low == "core.fsmonitor" and SWITCH.fullmatch(value) or not value.strip():
                 return None
-            if low == "core.hookspath" and value.strip().lower() in ("/dev/null", "nul"):
+            if low == "core.hookspath" and value.strip().lower() in (("/dev/null", "nul") if os.name == "nt" else ("/dev/null",)):
                 return None  # hooks switched off
             if low.startswith("pager.") and SWITCH.fullmatch(value) or low.startswith("merge.") and value.strip() == "true":
                 return None
-            if re.match(r"(?:core|sequence)\.(?:pager|editor)|pager\.", low) and PLAIN.fullmatch(value.strip()):
+            if re.match(r"(?:core|sequence)\.(?:pager|editor)|pager\.", low) and PLAIN.fullmatch(value.strip()) and ".." not in value:
                 return "warn", "git-may-start-program", when
-            if low.startswith("credential.") and re.match(r"!|.*[\\/]", value.strip()) and value.strip() != "!gh auth git-credential":
+            if low.startswith("credential.") and (not PLAIN_HELPER.fullmatch(value.strip()) or ".." in value):
                 return "high", "git-starts-program", "fetch, pull, push with a sign-in"
             if low.startswith("filter.") and LFS.fullmatch(value.strip()):
                 return None
             if low.startswith(("alias.", "submodule.")) and not value.lstrip().startswith("!"):
                 return None
             return severity, code, when
-    if "ext::" in low or "ext::" in value.lower():
+    address = re.fullmatch(r"(?:remote\..+\.(?:push)?url|branch\..+\.(?:push)?remote|remote\.pushdefault|submodule\..+\.url)", low)
+    if low.startswith("url.ext::") or address and value.lower().lstrip().startswith("ext::"):
         return "high", "git-starts-program", "fetch, pull, push, when ext:: addresses are allowed"
     if low == "protocol.ext.allow" and value.lower() in ("always", "user") or low == "protocol.allow" and value.lower() == "always":
         return "high", "git-starts-program", "fetch, pull, push from an ext:: address, which Git refuses by itself"
@@ -231,7 +272,8 @@ def read_config(config, found, seen):
 def is_lfs_hook(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            return bool(LFS_HOOK.fullmatch(f.read(4096).replace("\r\n", "\n")))
+            text = f.read(20001)  # the whole file: something may follow far below
+        return len(text) <= 20000 and bool(LFS_HOOK.fullmatch(text))
     except OSError:
         return False
 
@@ -279,6 +321,8 @@ def read_folder(folder, how, found):
 
 def scan(root):
     """(repositories read, [(severity, code, file, detail)])"""
+    drive = os.path.splitdrive(os.path.abspath(root))[0]
+    NAMED[:] = [os.path.normcase(drive) + os.sep] if drive.startswith(("\\\\", "//")) else []
     found, folders, done = [], [], set()
     for folder, how in find(root):
         while folder and os.path.normcase(os.path.abspath(folder)) not in done:
@@ -305,4 +349,6 @@ def report(paths, as_json=False):
                   "In your own repository such a line is often a tool you installed (husky, pre-commit): check that you know the program.")
         elif not count:
             print("No .git here, so Git starts nothing from this folder. This says nothing about the other files in it.")
+        else:
+            print("No known setting starts a program by itself. That is no guarantee: for a folder that somebody sent you, deleting its .git or cloning afresh is safer.")
     return 1 if any(r[0] == "high" for r in rows) else 0
