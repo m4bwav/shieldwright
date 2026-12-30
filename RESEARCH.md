@@ -35,6 +35,14 @@ Testing:
 
 - arXiv, "agent skills" with malicious or injection, since the last check.
 
+### R-20261230-1 · 2026-12-30 · What a folder's own agent and editor settings start
+
+- Sources: https://github.com/jchable/miasma-toolkit at b8e9552 (MIT): an incident report on the Miasma worm and its list of planted files; https://github.com/snyk/agent-scan at befaaaa (Apache-2.0): issue codes for skills and MCP servers.
+- The worm writes one line, `node .github/setup.js`, into the settings of Claude Code, Gemini, Cursor and VS Code, and into package.json and Gemfile. Opening the folder starts it. The toolkit looks for that name, which a new wave changes, so `sw.py autorun` looks for the shape. Of agent-scan's 19 codes, 11 are about skills: `sw.py skills` and `names` have rules for six (E004, E005, E006, W012 for code only, W013, W021). Open are a key written into a skill (W008) and a skill that has the agent repeat one (W007); W009, W011 and W014 are judgement or harmless. The other eight are about MCP servers and need the server running.
+- Measured: `sw.py skills` gave a HIGH line for 1 of 30 made cases (harmless stand-ins), `autorun` for 29: 28 on disk and one in memory, because an antivirus removed its file. The one left is a `test` script in package.json, a warning: of the public projects found with a loose `.github` script there, 4 were honest and 4 infected. False alarms: 0 of 30 made honest cases, and no HIGH line in 345 settings files of 316 public projects (951 commands, 371 scripts that they start). 187 of the files, from other owners, were kept out of the tuning.
+- Public search results, judged in memory only: launchers of three campaigns are still in public repositories, `node .github/setup.js` and its relatives, `curl ADDRESS | cmd` on folder open, and `node` given a font file. A hook that fetches and runs its owner's own script looks the same and is flagged too: 3 projects. Nine new searches after the last change to the rules: 15 of 15 planted lines HIGH, 0 of 446 others flagged.
+- Not covered: settings of the whole computer or user, `.vscode/settings.json`, variables such as NODE_OPTIONS in `env`, hooks in the front matter of skills and agents, what a readable script does when it runs, node_modules. Applied: `sw.py autorun`, fresh code; nothing is copied from the sources.
+
 ### R-20261225-1 · 2026-12-25 · What a folder's own .git starts
 
 - Source: https://github.com/microsoft/FreeHand at 0971815 (MIT), docs/security.md and src/freehand/workbench.py: its Git panel reads a folder without hooks, content filters, signature checks or a file watcher that the repository's config names.
