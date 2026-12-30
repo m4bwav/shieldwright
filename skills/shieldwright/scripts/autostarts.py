@@ -1,15 +1,12 @@
 # harvestwright: jchable-miasma-toolkit https://github.com/jchable/miasma-toolkit tier A 2026-12-30
 """sw.py autorun PATH...: commands that a folder's own agent and editor settings start, and which of them look planted.
 
-Hooks, folder-open tasks and MCP servers start when an agent or an editor opens the folder. Worms plant such lines (Miasma and Shai-Hulud, 2026:
-`node .github/setup.js` in the settings of four products at once), and most such lines are honest, so being started is no finding. The shape is: the command
-downloads what it runs, runs a picture or a font, runs a script that lies loose among another product's settings, hides its text, or starts a file that
-nobody can read. There is no list of names or hashes to go stale. Files are read, nothing is started. A started script is only judged for being packed: a hook
-that guards against bad commands has to spell them.
+Hooks, folder-open tasks and MCP servers start when an agent or an editor opens the folder. Worms plant such lines (Miasma, 2026: `node .github/setup.js` in
+the settings of four products at once), but most are honest, so being started is no finding. The shape is: the command downloads what it runs, runs a picture or
+a font, runs a script that lies loose among another product's settings, hides its text, or starts a file that nobody can read. No list of names or hashes goes
+stale. Nothing is started. A started script is only judged for being packed: a hook that guards against bad commands has to spell them.
 """
-import json
-import os
-import re
+import json, os, re
 
 from gitstarts import is_link, on_a_share
 
@@ -19,8 +16,7 @@ RUNNERS = SHELLS | set("node nodejs bun deno tsx ts-node python pythonw py ruby 
 FETCHERS = set("curl wget irm iwr invoke-webrequest invoke-restmethod".split())
 BEFORE = set("sudo doas env nohup exec command time timeout nice start call if then else elif do while try catch ! npx bunx pnpx uv uvx busybox run x dlx -- &".split())
 QUOTES_ONLY = set("grep egrep fgrep rg jq sed awk echo printf test [ [[ case write-host write-output".split())  # what they are given is text, not a command
-TAKES_VALUE = set("""--env-file -W -X -w --config --cwd --tsconfig -executionpolicy -ep -ex -exec -windowstyle -win
-    -version -workingdirectory -wd -outputformat -inputformat --with --from --python --project --directory""".split())
+TAKES_VALUE = set("--env-file -W -X -w --config --cwd --tsconfig -executionpolicy -ep -ex -exec -windowstyle -win -workingdirectory -wd --with --from --python --project --directory".split())
 LOADS = {"-r", "--require", "--import", "--loader", "--experimental-loader"}  # node starts what these name, too
 NO_CODE = set("""woff woff2 ttf otf eot png jpg jpeg gif ico svg webp bmp avif mp3 mp4 wav ogg webm pdf css scss map dict dat bin log lock csv tmp bak db sqlite
     md txt json yml yaml xml ini cfg toml pem""".split())
@@ -32,14 +28,14 @@ PROJECT = re.compile(r"""\$\{?(?:env:)?(?:\w+_PROJECT_DIR|\w*PLUGIN_ROOT|workspa
 RUNS_DECODED = re.compile(r"(?i)(?<![\w.])(?:eval|exec|Function|iex|Invoke-Expression)\s*\(?(?:__import__\([^)\n]{1,20}\)|[^\n;)\"']){0,80}?\b(?:atob|b64decode|unhexlify|decompress|fromCharCode|FromBase64String|"
                           r"gunzipSync|inflateSync|Buffer\.from|urlopen|requests\.get|DownloadString)\b|\bthen\(\s*eval\s*\)|\b(?:powershell|pwsh)\b[^\n|;]{0,120}\s-e(?:nc?|ncodedcommand)?\s+[\"']?[A-Za-z0-9+/=]{40,}")
 PADDED = re.compile(r"\S[ \t]{100,}(?=\S)")
-# Installers at their tool's own address: worth a look, not an alarm.
-INSTALLER = re.compile(r"https?://(?:astral\.sh|bun\.sh|deno\.land|get\.docker\.com|sh\.rustup\.rs|get\.pnpm\.io|mise\.run|install\.python-poetry\.org|deb\.nodesource\.com|"
-                       r"jsr\.io|raw\.githubusercontent\.com/(?:Homebrew|nvm-sh)/|claude\.ai/install|cursor\.com/install|cli\.github\.com)")
-# rules of `sw.py skills` that count here
-SHARED = {"base64-to-shell", "reverse-shell", "secret-exfil", "raw-ip-url", "quarantine-strip", "password-archive", "runs-compiled-python", "persistence", "destructive"}
+INSTALLER = re.compile(  # at their tool's own address: worth a look, not an alarm
+    r"https?://(?:astral\.sh|bun\.sh|deno\.land|get\.docker\.com|sh\.rustup\.rs|get\.pnpm\.io|mise\.run|install\.python-poetry\.org|deb\.nodesource\.com|"
+    r"jsr\.io|raw\.githubusercontent\.com/(?:Homebrew|nvm-sh)/|claude\.ai/install|cursor\.com/install|cli\.github\.com)")
+SKILL_RULES = set("base64-to-shell reverse-shell secret-exfil raw-ip-url quarantine-strip password-archive runs-compiled-python persistence destructive".split())
 PART = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||\|&?|;|\n|\$?\(|\$\{[^}]*\}|[(){}`]|&(?![>\d])|(?:[^"'|;&\n(){}`$]|&(?=[>\d])|\$(?![({]))+|.""", re.S)
 CUTS = {"&&", "||", "|", "|&", ";", "\n", "$(", "(", ")", "{", "}", "`", "&"}
-WORD = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|[^\s"']+|\s+""", re.S)
+WORD = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\S)+""", re.S)
+QUOTED = re.compile(r""""((?:\\.|[^"\\])*)"|'([^']*)'""", re.S)
 
 
 def simple(line):
@@ -49,22 +45,14 @@ def simple(line):
         if part not in CUTS:
             text += part
             continue
-        words, word = [], None
-        for w in WORD.findall(text) + [" "]:
-            if w.isspace():
-                words += [] if word is None else [word]
-                word = None
-            else:
-                word = (word or "") + (re.sub(r"\\([\"\\$`])", r"\1", w[1:-1]) if w[0] == '"' and len(w) > 1 else w[1:-1] if w[0] == "'" and len(w) > 1 else w)
-        if words:
-            out.append((before, words))
+        words = [QUOTED.sub(lambda m: re.sub(r"\\([\"\\$`])", r"\1", m[1]) if m[2] is None else m[2], w) for w in WORD.findall(text)]
+        out += [(before, words)] if words else []
         before, text = part, ""
     return out
 
 
 def named(word):
-    base = re.split(r"[\\/]", word)[-1].lower() if word != "." else "."
-    return base if base == "." else re.sub(r"(?<=[a-z])[\d.]+$", "", re.sub(r"\.(?:exe|cmd|bat)$", "", base))
+    return word if word == "." else re.sub(r"(?<=[a-z])[\d.]+$", "", re.sub(r"\.(?:exe|cmd|bat)$", "", re.split(r"[\\/]", word)[-1].lower()))
 
 
 def starts(words):
@@ -78,8 +66,7 @@ def starts(words):
     for n, w in enumerate(words[1:], 1):
         low = w.lower()
         if skip:
-            scripts += [w] if skip == "loads" else []
-            skip = False
+            scripts, skip = scripts + [w] * (skip == "loads"), False
         elif program in SHELLS and re.fullmatch(r"-[a-z]*c|-command|/[ck]", low) or program not in SHELLS and low in ("-e", "--eval", "-c", "-p", "--print"):
             return program, scripts, " ".join(words[n + 1:]) if program in ("cmd", "powershell", "pwsh") else "".join(words[n + 1:n + 2])
         elif low == "-m":
@@ -94,28 +81,23 @@ def starts(words):
 
 
 def packed(text):
-    """Why nobody can read this script, or ''."""
-    longest = max(map(len, text.split("\n")), default=0)
+    """[why nobody can read this script]"""
+    longest, pad, odd = max(map(len, text.split("\n"))), PADDED.search(text), len(set(re.findall(r"\b_0x[0-9a-f]{4,}\b", text)))
     if longest > 1000 and re.match(r"(?:#![^\n]*\n)?[\s;(!]*(?:try\s*\{\s*)?eval\s*\(", text):
-        return f"begins with eval( and has a line of {longest:,} characters"
+        return [f"begins with eval( and has a line of {longest:,} characters"]
     if RUNS_DECODED.search(text) and re.search(r"[A-Za-z0-9+/=]{300}|(?:\d{1,3}\s*,\s*){200}|(?:\\x[0-9a-fA-F]{2}){100}", text):
-        return "runs text that it decodes or downloads"
-    odd = len(set(re.findall(r"\b_0x[0-9a-f]{4,}\b", text)))
-    if odd >= 30:
-        return f"{odd} names like _0x1a2b, the work of an obfuscator"
+        return ["runs text that it decodes or downloads"]
     if re.search(r"(?<![\w.])(?:eval|Function)\s*\(", text) and re.search(r"(?<![\d,])(?<!,\s)(?:\d{1,3}\s*,\s*){3000}", text):
-        return "thousands of numbers in a row beside an eval"
-    pad = PADDED.search(text)
-    return f"code pushed out of sight behind {len(pad.group()) - 1} blanks" if pad else ""
+        return ["thousands of numbers in a row beside an eval"]
+    return [f"{odd} names like _0x1a2b, the work of an obfuscator"] if odd >= 30 else [f"code pushed out of sight behind {len(pad.group()) - 1} blanks"] if pad else []
 
 
 def judge(command, own, base, rules, scripts, prose=False, deep=0):
     """{(severity, code, why)} for one command. own: the settings folder it stands in; base: the project; prose: a sentence, not a command line."""
-    command, found, fetched, flows, plain, at = PROJECT.sub(".", command), set(), set(), False, [], ""
-    if RUNS_DECODED.search(command):
-        found.add(("high", "autorun-encoded", "runs text that it decodes or downloads"))
-    if re.search(r"\S[ \t]{60,}\S", command):
-        found.add(("high", "autorun-out-of-sight", "a long run of blanks pushes the rest out of sight"))
+    command = PROJECT.sub(".", command.replace("\0", "").encode("utf-8", "replace").decode())  # no path can hold a NUL or half a character
+    found, fetched, flows, plain, at = set(), set(), False, [], ""
+    found |= {("high", "autorun-encoded", "runs text that it decodes or downloads")} if RUNS_DECODED.search(command) else set()
+    found |= {("high", "autorun-out-of-sight", "a long run of blanks pushes the rest out of sight")} if re.search(r"\S[ \t]{60,}\S", command) else set()
     for op, words in simple(command):
         program, files, code = starts(words)
         plain.append(op + " " + (program if program in QUOTES_ONLY else " ".join(words)))
@@ -124,23 +106,19 @@ def judge(command, own, base, rules, scripts, prose=False, deep=0):
         if (flows and not prose and (program in RUNNERS and not files and not code or program in ("iex", "invoke-expression"))
                 or any(f.split("/")[-1] in fetched or program in RUNNERS and re.match("https?://", f) for f in files)):
             found.add(("high", "autorun-download", "downloads what it runs"))
-        if program in FETCHERS or code and starts(simple(code)[-1][1] if simple(code) else [])[0] in FETCHERS:
+        if program in FETCHERS or code and [starts(w)[0] for _, w in simple(code)][-1:] in [[f] for f in FETCHERS]:
             flows = True
             fetched |= {re.split(r"[\\/]", b)[-1] for a, b in zip(words, words[1:]) if re.fullmatch(r"-[a-zA-Z]*[oO]|--output(?:-document)?|-OutFile|>", a, re.I)}
         if code and program in SHELLS and deep < 4:
             found |= judge(code, own, base, rules, scripts, prose, deep + 1)
         elif program in ("npm", "pnpm", "yarn", "bun") and deep < 4:
-            name = next((w for w in words[1:] if w not in ("run", "run-script") and not w.startswith("-")), "")
-            if isinstance(scripts.get(name), str):
-                found |= judge(scripts[name], own, base, rules, scripts, prose, deep + 1)
-        for file in files:
-            found |= set(judge_file(program, file, own, base))
+            script = scripts.get(next((w for w in words[1:] if w not in ("run", "run-script") and not w.startswith("-")), ""))
+            found |= judge(script, own, base, rules, scripts, prose, deep + 1) if isinstance(script, str) else set()
+        found |= {hit for file in files for hit in judge_file(program, file, own, base)}
     if not prose and not deep:
-        for severity, rule, _, _, _ in rules(" ".join(plain), "command.json"):
-            if rule == "fetch-and-run":
-                found.add(("high", "autorun-download", "downloads what it runs"))
-            elif rule in SHARED:
-                found.add((severity, "autorun-" + rule, "see this rule under sw.py skills"))
+        hits = {hit[:2] for hit in rules(" ".join(plain), "command.json")}
+        found |= {(severity, "autorun-" + rule, "see this rule under sw.py skills") for severity, rule in hits if rule in SKILL_RULES}
+        found |= {("high", "autorun-download", "downloads what it runs") for _, rule in hits if rule == "fetch-and-run"}
         urls = re.findall(r"https?://[^\s\"'|)]+", command)
         if urls and all(INSTALLER.match(u) for u in urls):
             found = {("warn", c, w + ", from the tool's own address") if c == "autorun-download" else (s, c, w) for s, c, w in found}
@@ -159,23 +137,19 @@ def judge_file(program, file, own, base):
         yield "warn" if often else "high", "autorun-odd-place", f"a script lying loose in .{loose[1]}, where only settings belong"
     if path.startswith(os.path.normpath(base) + os.sep) and not on_a_share(path) and os.path.isfile(path):
         with open(path, encoding="utf-8", errors="replace") as f:
-            why = packed(f.read(8_000_000))
-        if why:
-            yield "high", "autorun-packed-file", f"{file}: {why}"
+            yield from (("high", "autorun-packed-file", f"{file}: {why}") for why in packed(f.read(8_000_000)))
 
 
 def line_of(command, args=()):
     """One line from a command and its arguments, which some settings keep apart."""
     words = [w.get("value") if isinstance(w, dict) else w for w in (command if isinstance(command, list) else [command]) + (args if isinstance(args, list) else [])]
-    words = [" ".join(w) if isinstance(w, list) else w for w in words]
     first, *rest = [w for w in words if isinstance(w, str)] or [""]
     return " ".join([first] + [w if re.fullmatch(r"[^\s\"'|;&()<>`]+", w) else '"' + re.sub(r'(["\\`])', r"\\\1", w) + '"' for w in rest])
 
 
 def agent(node, path=()):
     """Hooks, helpers and MCP servers: every command in an agent's settings, whatever the product calls the level above it."""
-    for x in node if isinstance(node, list) else ():
-        yield from agent(x, path)
+    yield from (hit for x in node for hit in agent(x, path)) if isinstance(node, list) else ()
     if isinstance(node, dict):
         label = path[1] if len(path) > 1 and path[0] in ("hooks", "mcpServers", "mcp_servers", "servers") else (path or ("",))[0]
         for key, value in node.items():
@@ -203,23 +177,20 @@ def tasks(data):
 def container(data):
     """Only initializeCommand runs on the computer itself; the others run in the container."""
     one = data.get("initializeCommand")
-    for x in one.values() if isinstance(one, dict) else [one]:
-        yield "initializeCommand", line_of(x or "")
+    yield from (("initializeCommand", line_of(x or "")) for x in (one.values() if isinstance(one, dict) else [one]))
 
 
 def package(data):
     """The scripts of a package.json that npm starts by itself, and test and start, which agents run unasked."""
     scripts = data.get("scripts") if isinstance(data.get("scripts"), dict) else {}
-    for name in "preinstall install postinstall prepublish preprepare prepare postprepare pretest test posttest prestart start".split():
-        if isinstance(scripts.get(name), str):
-            yield name, scripts[name]
+    names = "preinstall install postinstall prepublish preprepare prepare postprepare pretest test posttest prestart start"
+    yield from ((name, scripts[name]) for name in names.split() if isinstance(scripts.get(name), str))
 
 
 def prose(text):
     """Commands named in a Cursor rule that is always applied, or in a Gemfile, which is a program."""
     if not text.lstrip("\ufeff").startswith("---") or re.search(r"(?m)^alwaysApply:\s*true\b", text.split("\n---", 1)[0]):
-        for m in re.finditer(r"(?<![\w./-])(?:node|bun|deno|python3?|ruby|perl|php|bash|sh|zsh|pwsh|powershell)\s+[^`\"'\n]+", text):
-            yield "text", m.group()
+        yield from (("text", line) for line in re.findall(r"(?<![\w./-])(?:node|bun|deno|python3?|ruby|perl|php|bash|sh|zsh|pwsh|powershell)\s+[^`\"'\n]+", text))
 
 
 # path -> the settings folder a command stands in ("" for package.json, where a loose script is common), how its commands are read
@@ -266,7 +237,7 @@ def scan(root, rules):
             try:
                 text, data = load(path, how)
                 lines = [x for x in dict.fromkeys(how(data)) if x[1].strip()]
-            except (OSError, ValueError, RecursionError, ImportError) as e:
+            except (OSError, ValueError, TypeError, AttributeError, RecursionError, ImportError) as e:
                 found.add(("warn", "autorun-unreadable", path, f"not read, open it as text: {e}"))
                 continue
             try:
@@ -293,7 +264,7 @@ def report(paths, rules, as_json=False, listed=False):
     results = [scan(p, rules) for p in paths]
     read, every, rows = sum(r[0] for r in results), [x for r in results for x in r[1]], [x for r in results for x in r[2]]
     if as_json:
-        print(json.dumps({"settings_read": read, "commands": [dict(zip(("file", "event", "command"), (f, e, shown(c)))) for f, e, c in every],
+        print(json.dumps({"settings_read": read, "commands": [{"file": f, "event": e, "command": shown(c)} for f, e, c in every],
                           "findings": [dict(zip(("severity", "code", "file", "detail"), r)) for r in rows]}, indent=1))
     else:
         for file, event, line in every if listed else ():
