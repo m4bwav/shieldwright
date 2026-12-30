@@ -32,7 +32,7 @@ INSTALLER = re.compile(  # at their tool's own address: worth a look, not an ala
     r"https?://(?:astral\.sh|bun\.sh|deno\.land|get\.docker\.com|sh\.rustup\.rs|get\.pnpm\.io|mise\.run|install\.python-poetry\.org|deb\.nodesource\.com|"
     r"jsr\.io|raw\.githubusercontent\.com/(?:Homebrew|nvm-sh)/|claude\.ai/install|cursor\.com/install|cli\.github\.com)")
 SKILL_RULES = set("base64-to-shell reverse-shell secret-exfil raw-ip-url quarantine-strip password-archive runs-compiled-python persistence destructive".split())
-PART = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||\|&?|;|\n|\$\(|(?<![\w/.\])-])\(|\)(?![\w/.])|\$\{[^}]*\}|[{}`]|&(?![>\d])|(?:[^"'|;&\n(){}`$]|&(?=[>\d])|\$(?![({]))+|.""", re.S)
+PART = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||\|&?|;|\n|\$\(|(?<![\w/.\])-])\(|\)(?![\w/.])|\$\{[^}]*\}|[{}`]|&(?![>\d])|(?:[^"'|;&\n(){}`$]|(?<=[\w/.\])-])\(|\)(?=[\w/.])|&(?=[>\d])|\$(?![({]))+|.""", re.S)
 CUTS = {"&&", "||", "|", "|&", ";", "\n", "$(", "(", ")", "{", "}", "`", "&"}
 WORD = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\S)+""", re.S)
 QUOTED = re.compile(r""""((?:\\.|[^"\\])*)"|'([^']*)'""", re.S)
