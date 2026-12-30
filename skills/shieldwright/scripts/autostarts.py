@@ -23,7 +23,7 @@ NO_CODE = set("""woff woff2 ttf otf eot png jpg jpeg gif ico svg webp bmp avif m
 JS_KINDS = set("js mjs cjs es6 jsx ts mts cts tsx".split())  # what node may be given; a launcher that was seen names its font file .orc
 # A script right in one of these folders, not in one of its own such as .claude/hooks. Agents share a hook that way, so it counts when an editor or npm starts it.
 AGENTS = {"claude", "cursor", "gemini", "qwen", "codex", "windsurf"}
-LOOSE = re.compile(r"(?:\./)?\.(github|vscode|idea|claude|cursor|gemini|codex|windsurf|devcontainer)/(?:[^/.]+|[^/]+\.(?:[cm]?[jt]s|py|rb|pl|php|sh|ps1|bat|cmd|vbs))")
+LOOSE = re.compile(r"(?:\./)?\.(github|vscode|idea|claude|cursor|gemini|codex|windsurf)/(?:[^/.]+|[^/]+\.(?:[cm]?[jt]s|py|rb|pl|php|sh|ps1|bat|cmd|vbs))")
 PROJECT = re.compile(r"""\$\{?(?:env:)?(?:\w+_PROJECT_DIR|\w*PLUGIN_ROOT|workspaceFolder|workspaceRoot|PWD)(?::-[^}]*)?\}?|%(?:CD|\w+_PROJECT_DIR)%|\$\((?:git rev-parse --show-toplevel|pwd)\)""")
 RUNS_DECODED = re.compile(r"(?i)(?<![\w.])(?:eval|exec|Function|iex|Invoke-Expression)\s*\(?(?:__import__\([^)\n]{1,20}\)|[^\n;)\"']){0,80}?\b(?:atob|b64decode|unhexlify|decompress|fromCharCode|FromBase64String|"
                           r"gunzipSync|inflateSync|Buffer\.from|urlopen|requests\.get|DownloadString)\b|\bthen\(\s*eval\s*\)|\b(?:powershell|pwsh)\b[^\n|;]{0,120}\s-e(?:nc?|ncodedcommand)?\s+[\"']?[A-Za-z0-9+/=]{40,}")
@@ -32,7 +32,7 @@ INSTALLER = re.compile(  # at their tool's own address: worth a look, not an ala
     r"https?://(?:astral\.sh|bun\.sh|deno\.land|get\.docker\.com|sh\.rustup\.rs|get\.pnpm\.io|mise\.run|install\.python-poetry\.org|deb\.nodesource\.com|"
     r"jsr\.io|raw\.githubusercontent\.com/(?:Homebrew|nvm-sh)/|claude\.ai/install|cursor\.com/install|cli\.github\.com)")
 SKILL_RULES = set("base64-to-shell reverse-shell secret-exfil raw-ip-url quarantine-strip password-archive runs-compiled-python persistence destructive".split())
-PART = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||\|&?|;|\n|\$?\(|\$\{[^}]*\}|[(){}`]|&(?![>\d])|(?:[^"'|;&\n(){}`$]|&(?=[>\d])|\$(?![({]))+|.""", re.S)
+PART = re.compile(r""""(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||\|&?|;|\n|\$\(|(?<![\w/.\])-])\(|\)(?![\w/.])|\$\{[^}]*\}|[{}`]|&(?![>\d])|(?:[^"'|;&\n(){}`$]|&(?=[>\d])|\$(?![({]))+|.""", re.S)
 CUTS = {"&&", "||", "|", "|&", ";", "\n", "$(", "(", ")", "{", "}", "`", "&"}
 WORD = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\S)+""", re.S)
 QUOTED = re.compile(r""""((?:\\.|[^"\\])*)"|'([^']*)'""", re.S)
