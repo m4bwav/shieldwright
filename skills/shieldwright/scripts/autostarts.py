@@ -24,6 +24,7 @@ TAKES_VALUE = set("""--env-file -W -X -w --config --cwd --tsconfig -executionpol
 LOADS = {"-r", "--require", "--import", "--loader", "--experimental-loader"}  # node starts what these name, too
 NO_CODE = set("""woff woff2 ttf otf eot png jpg jpeg gif ico svg webp bmp avif mp3 mp4 wav ogg webm pdf css scss map dict dat bin log lock csv tmp bak db sqlite
     md txt json yml yaml xml ini cfg toml pem""".split())
+JS_KINDS = set("js mjs cjs es6 jsx ts mts cts tsx".split())  # what node may be given; a launcher that was seen names its font file .orc
 # A script right in one of these folders, not in one of its own such as .claude/hooks. Agents share a hook that way, so it counts when an editor or npm starts it.
 AGENTS = {"claude", "cursor", "gemini", "qwen", "codex", "windsurf"}
 LOOSE = re.compile(r"(?:\./)?\.(github|vscode|idea|claude|cursor|gemini|codex|windsurf|devcontainer)/(?:[^/.]+|[^/]+\.(?:[cm]?[jt]s|py|rb|pl|php|sh|ps1|bat|cmd|vbs))")
@@ -149,7 +150,7 @@ def judge(command, own, base, rules, scripts, prose=False, deep=0):
 def judge_file(program, file, own, base):
     kind = file.rsplit(".", 1)[-1].lower() if "." in file.split("/")[-1][1:] else ""
     loose, path = LOOSE.fullmatch(file), os.path.normpath(os.path.join(base, file))
-    if program in RUNNERS and kind in NO_CODE:
+    if program in RUNNERS and kind in NO_CODE or program in ("node", "nodejs", "tsx", "ts-node", "deno") and re.fullmatch(r"[a-z]\w{1,5}", kind) and kind not in JS_KINDS:
         yield "high", "autorun-odd-file", f"{program} is given a .{kind} file, which is no program"
     if loose and own and not kind and program in ("node", "bun", "deno", "python"):
         yield "high", "autorun-odd-file", f"{program} is given a file in .{loose[1]} whose name does not say that it is a program"
