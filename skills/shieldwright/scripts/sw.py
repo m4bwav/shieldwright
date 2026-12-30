@@ -932,6 +932,8 @@ def main(argv=None):
     na.add_argument("paths", nargs="*"); na.add_argument("--json", action="store_true"); na.add_argument("--list", action="store_true", help="only list the names, ask nobody")
     gc = sub.add_parser("gitconfig", help="programs that a folder's own .git would start, for a folder that somebody sent you")
     gc.add_argument("paths", nargs="+"); gc.add_argument("--json", action="store_true")
+    au = sub.add_parser("autorun", help="commands that a folder's own agent and editor settings start, and which of them look planted")
+    au.add_argument("paths", nargs="+"); au.add_argument("--json", action="store_true"); au.add_argument("--list", action="store_true", help="show every such command, not only the findings")
     oo = sub.add_parser("optout", help="your list of people-search removals, and which are due for another look"); oo.add_argument("file"); oo.add_argument("--add")
     oo.add_argument("--status", default="pending", choices=("removed", "pending", "escalated"))
     args = p.parse_args(argv)
@@ -957,11 +959,14 @@ def main(argv=None):
         import oversight  # here, because no other command needs its patterns
         return oversight.report(args.paths or default_skill_roots(), args.json)
 
-    if args.cmd == "gitconfig":
+    if args.cmd in ("gitconfig", "autorun"):
         gone = [p for p in args.paths if not os.path.isdir(p)]
         if gone:
             print("no such folder, nothing read: " + ", ".join(gone), file=sys.stderr)
             return 2
+        if args.cmd == "autorun":
+            import autostarts
+            return autostarts.report(args.paths, scan_skill_text, args.json, args.list)
         import gitstarts
         return gitstarts.report(args.paths, args.json)
 
