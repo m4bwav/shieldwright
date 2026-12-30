@@ -15,6 +15,8 @@ New to this? Start with [Getting started](https://github.com/m4bwav/shieldwright
 /plugin install shieldwright@shieldwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/shieldwright`.
+
 Needs [Python 3.9+](https://github.com/m4bwav/shieldwright/wiki/Install-Python). [`gh`](https://github.com/m4bwav/shieldwright/wiki/Install-GitHub-CLI) (logged in) for the settings audit; gitleaks is used when installed.
 
 Full documentation is on the [wiki](https://github.com/m4bwav/shieldwright/wiki): getting started, every `sw.py` command, the incident playbooks, FAQ.
