@@ -73,6 +73,10 @@ class Rulesets(unittest.TestCase):
         for rules in ([], [{"type": "copilot_code_review", "ruleset_id": 7}]):
             self.assertEqual(self.audit((200, rules, "")), ("on; none protects release/1", True))
 
+    def test_no_ruleset_that_counts(self):
+        off = {"repos/o/r/rulesets": (200, [dict(RULESET, enforcement="disabled")], "")}
+        self.assertEqual(sw.audit_repo("o/r", api=lambda ep: off.get(ep, (404, {}, "Not Found")))["rulesets"]["state"], "on; none protects main")
+
     def test_what_cannot_be_read_is_unknown_and_never_a_warning(self):
         self.assertEqual(self.audit((403, {}, "")), ("on", False))
         for one in ((404, None, ""), (200, dict(RULESET), ""), (200, dict(RULESET, bypass_actors=None), "")):
@@ -151,6 +155,13 @@ class History(unittest.TestCase):
             self.assertIn("single branches", json.loads(out)["partial"])
             self.assertIn("NOT THE WHOLE HISTORY", run("repo", os.path.join(self.dir, "one"))[1])
             self.assertNotIn("shallow", json.loads(self.scan("single", "--single-branch")[1])["partial"])
+            self.assertIn("single branches", json.loads(self.scan("other", "--single-branch", "-o", "upstream")[1])["partial"])
+            second = os.path.join(self.dir, "whole")  # one remote read whole, a second for one branch only
+            git(second, "remote", "add", "-t", "side", "fork", self.full)
+            self.assertEqual(json.loads(run("repo", second, "--json")[1])["partial"], "")
+            with mock.patch.object(sw, "git_history", return_value=subprocess.CompletedProcess([], 128, "", "fatal: bad object")):
+                with self.assertRaisesRegex(SystemExit, "could not read the whole history.*bad object"):
+                    run("repo", self.full)
 
     def test_gitleaks_that_fails_is_no_clean_result(self):
         real, failed = subprocess.run, subprocess.CompletedProcess([], 1, "", "fatal")
@@ -159,6 +170,23 @@ class History(unittest.TestCase):
         with mock.patch.object(sw.shutil, "which", return_value="gitleaks"), mock.patch.object(sw.subprocess, "run", side_effect=fake):
             engine, found = sw.scan_repo(self.full)
         self.assertEqual((engine, len(found)), ("builtin", 1))
+
+    def test_a_secret_written_while_merging(self):
+        def put(text):
+            with open(os.path.join(self.full, "a.txt"), "w") as f:
+                f.write(text + "\n")
+        git(self.full, "checkout", "-q", "side")
+        put("theirs")
+        git(self.full, "commit", "-qam", "theirs")
+        git(self.full, "checkout", "-q", "main")
+        put("ours")
+        git(self.full, "commit", "-qam", "ours")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(self.full, "merge", "-q", "side")
+        put("key = 'AKIA" + "ZZ4PLMQ7" + "RTYWXCVB'")
+        git(self.full, "commit", "-qam", "merged")
+        found = sw.scan_text(sw.git_history(self.full).stdout)
+        self.assertEqual((len(found), {f["file"] for f in found}), (2, {"a.txt"}))
 
     def test_no_repository(self):
         with self.assertRaises(SystemExit):

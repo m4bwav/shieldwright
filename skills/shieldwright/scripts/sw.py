@@ -73,7 +73,7 @@ def scan_text(log_text):
 
 
 def git_history(path):
-    return subprocess.run(["git", "-C", path, "log", "-p", "--all", "--no-color", "--unified=0"],
+    return subprocess.run(["git", "-C", path, "log", "-p", "--cc", "--all", "--no-color", "--unified=0"],
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
@@ -86,9 +86,9 @@ def history_read(path):
     said = []
     if git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
         said.append("a shallow clone, older commits are not here (git fetch --unshallow)")
-    fetched = git("config", "--get-all", "remote.origin.fetch").stdout.split()
+    fetched = [line.split(" ", 1)[-1] for line in git("config", "--get-regexp", r"^remote\..*\.fetch$").stdout.splitlines()]  # of any remote
     if fetched and not any("refs/heads/*" in f or "refs/*" in f for f in fetched):
-        said.append("a clone of single branches, the others are not here (git remote set-branches origin '*', then git fetch)")
+        said.append("a clone of single branches, the others are not here (git remote set-branches REMOTE '*', then git fetch)")
     return int(count.stdout), "; ".join(said)
 
 
@@ -106,8 +106,8 @@ def scan_repo(path):
         except json.JSONDecodeError:
             pass  # fall through to built-in
     r = git_history(path)
-    if r.returncode:
-        sys.exit(f"not a git repo: {path}")
+    if r.returncode:  # a clone without its file contents whose remote is gone, or a damaged object
+        sys.exit(f"git could not read the whole history of {path}: {(r.stderr or '').strip()[-300:]}")
     return "builtin", scan_text(r.stdout)
 
 
@@ -337,6 +337,8 @@ def audit_repo(full, api=gh_api):
             if branch_rules:
                 holds, said = default_branch_rules(full, default, api)
                 branch_rules, state = branch_rules if holds is None else holds, state + said
+            elif data:
+                state += f"; none protects {default}"
         res[name] = {"state": state, "detail": msg, "warn": warn}
     st, data, msg = api(f"repos/{full}/actions/permissions/workflow")
     perm = (data or {}).get("default_workflow_permissions") if st == 200 else None

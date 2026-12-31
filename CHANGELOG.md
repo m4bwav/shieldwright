@@ -9,7 +9,9 @@ A result now says how much was read. Because: R-20261231-1, Curtis, *Cybersecuri
 - `sw.py gh` asks GitHub for the open alerts only, 100 at a time, and says when there may be more. Before, it counted the open ones among the newest 30 of all states, so closed alerts could fill the page and an open one behind them was missed.
 - `sw.py gh` reads what an active ruleset does for the default branch: the rules, and who may go round them. A ruleset for other branches, one that only asks Copilot for a review, or one that the write role may go round no longer silences the warning on `can_push`. What only an admin may see is `unknown`.
 - `sw.py gh OWNER` with a mistyped name, or without a login, printed nothing and ended with exit code 0. It now ends with 2 and says why. It also says when `--limit` (100) left repositories out.
-- `sw.py repo` prints how many commits it read, and `NOT THE WHOLE HISTORY` for a shallow or single-branch clone; in `--json` these are `commits` and `partial`. When gitleaks itself fails, the built-in scan runs; before, that counted as no findings.
+- `sw.py repo` prints how many commits it read, and `NOT THE WHOLE HISTORY` for a shallow or single-branch clone, whatever its remote is called; in `--json` these are `commits` and `partial`. When gitleaks itself fails, the built-in scan runs; before, that counted as no findings.
+- `sw.py repo` reads what was typed while resolving a merge; before, a secret in there was missed. When git cannot read the history (a clone without file contents whose remote is gone), it says that and git's reason, no longer "not a git repo".
+- `sw.py gh`: rulesets that are all disabled or for tags show as `on; none protects main`.
 - `sw.py optout` says when the file does not exist.
 - Leaked keys: rotation is done when the old value is refused (book rule, not tried here).
 
