@@ -76,7 +76,7 @@ class Access(unittest.TestCase):
         self.assertTrue(r["can_push"]["warn"])
         r = access(people=(200, [OWNER, person("ann"), {"login": "bob"}], ""), unprotected=True)["can_push"]
         self.assertEqual((r["state"], r["warn"]),
-                         ("1 besides the owner: ann (write); access not known for 1: bob; default branch has no rule", True))
+                         ("1 besides the owner: ann (write); access not known for 1: bob; default branch has no rule against them", True))
 
     def test_unreadable_entries_are_counted_not_dropped(self):
         for bad in (None, "x", [], {}):

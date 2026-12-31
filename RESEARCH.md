@@ -35,6 +35,14 @@ Testing:
 
 - arXiv, "agent skills" with malicious or injection, since the last check.
 
+### R-20261231-1 · 2026-12-31 · A clean answer that never read the thing
+- Curtis, *Cybersecurity and AI Auditing*, ch. 7: a collector that reads one page, or sees only part of the estate, must say unknown and not green. Ch. 5: a rule and the list of those who may go round it are read together. Ch. 7: a rotation is finished when the old value fails.
+- Run over our own commands: `gh` with a mistyped owner printed nothing and exited 0; an account with 145 repositories was read up to the 100th without a word; a clone of depth 1 of a history with a planted key read as 0 findings.
+- GitHub returns 30 alerts a page, of every state (23 repositories with alerts on: five had a full page, with 3 to 8 open ones among 30). There the open ones were all on the first page, so no count was wrong; the wrong count was shown with made-up answers only.
+- Rules for one branch: `GET repos/O/R/rules/branches/BRANCH` gives the active ones, organization rules included; anybody who can read the repository may ask. The bypass list comes only from `rulesets/ID` and only for an admin. On 16 public repositories of one owner every branch ruleset exempts the admin role, and with it each token of the owner. cli/cli (2026-12-31) has an active branch ruleset whose only rule for the default branch is a review by Copilot.
+- Role numbers in a bypass list (maintain 2, write 4, admin 5): documentation of the Terraform provider for GitHub, not GitHub's own page.
+- Track: practice. Magnitude: 0.3
+
 ### R-20261225-1 · 2026-12-25 · What a folder's own .git starts
 
 - Source: https://github.com/microsoft/FreeHand at 0971815 (MIT), docs/security.md and src/freehand/workbench.py: its Git panel reads a folder without hooks, content filters, signature checks or a file watcher that the repository's config names.

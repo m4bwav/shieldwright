@@ -20,7 +20,7 @@ https://github.com/ishandutta2007/star-history-user tier - 2026-12-16 (written f
 `gh` who has access: harvestwright: ishandutta2007-invite-github-users
 https://github.com/ishandutta2007/Invite-GitHub-Users tier - 2026-12-23 (written fresh).
 """
-import argparse, base64, datetime, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
+import argparse, base64, datetime, fnmatch, getpass, hashlib, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 
 import encoded
 import pycache
@@ -77,12 +77,27 @@ def git_history(path):
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def history_read(path):
+    """(commits read, why that is not the whole history or ""). Stops when the folder is no repository."""
+    git = lambda *a: subprocess.run(["git", "-C", path, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    count = git("rev-list", "--all", "--count")
+    if count.returncode:
+        sys.exit(f"not a git repo: {path}")
+    said = []
+    if git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        said.append("a shallow clone, older commits are not here (git fetch --unshallow)")
+    fetched = git("config", "--get-all", "remote.origin.fetch").stdout.split()
+    if fetched and not any("refs/heads/*" in f or "refs/*" in f for f in fetched):
+        said.append("a clone of single branches, the others are not here (git remote set-branches origin '*', then git fetch)")
+    return int(count.stdout), "; ".join(said)
+
+
 def scan_repo(path):
     if shutil.which("gitleaks"):
         r = subprocess.run(["gitleaks", "git", path, "--redact", "--no-banner", "--report-format", "json",
                             "--report-path", "-", "--exit-code", "0"], capture_output=True, text=True)
         try:
-            data = json.loads(r.stdout or "[]")
+            data = json.loads(r.stdout or ("" if r.returncode else "[]"))  # it failed and said nothing: that is no clean result
             finds = [{"rule": d.get("RuleID"), "commit": (d.get("Commit") or "")[:12],
                       "file": d.get("File"), "match": "REDACTED"} for d in data]
             # gitleaks takes security patches only, so its GitHub rule stays at the 40-character format
@@ -234,7 +249,7 @@ def access_findings(full, api, unprotected, now=None):
         elif not said:  # somebody can always push, so a list that shows no one is not the whole list
             said = ["only the owner" if listed else "unknown (the list shows nobody who can push, not even an owner)"]
         warn = bool(pushers) and unprotected
-        out["can_push"] = {"state": "; ".join(said) + more + ("; default branch has no rule" if warn else ""), "detail": "", "warn": warn}
+        out["can_push"] = {"state": "; ".join(said) + more + ("; default branch has no rule against them" if warn else ""), "detail": "", "warn": warn}
 
     invites, more = rows("open_invitations", "invitations")
     if invites is not None:
@@ -255,29 +270,73 @@ def access_findings(full, api, unprotected, now=None):
     return out
 
 
+BYPASS_ROLES = {2: "maintain", 4: "write", 5: "admin"}  # custom roles have other numbers
+BYPASS_KINDS = {"RepositoryRole": "role", "Integration": "app", "OrganizationAdmin": "organization admins", "DeployKey": "deploy keys"}
+
+
+def _bypass(actor):
+    """One entry of a ruleset's bypass list, in words."""
+    actor = actor if isinstance(actor, dict) else {}
+    kind, number = str(actor.get("actor_type") or "unnamed"), actor.get("actor_id")
+    who = BYPASS_KINDS.get(kind, kind.lower())
+    if kind not in ("OrganizationAdmin", "DeployKey"):
+        who += f" {BYPASS_ROLES.get(number, number) if kind == 'RepositoryRole' else number}"
+    return who + (" (pull requests only)" if actor.get("bypass_mode") == "pull_request" else "")
+
+
+def default_branch_rules(full, branch, api):
+    """What the active rulesets really do for the default branch: (rules that hold for somebody with write access, or None
+    when they could not be read; text). A ruleset can be meant for other branches, only ask for a review by a program, or
+    let the people it should stop go round it."""
+    st, rules, _ = api(f"repos/{full}/rules/branches/{urllib.parse.quote(branch, safe='')}?per_page={PER_PAGE}")
+    if st != 200 or not isinstance(rules, list):
+        return None, ""
+    rules = [r if isinstance(r, dict) else {} for r in rules]
+    rules = [r for r in rules if r.get("type") != "copilot_code_review"]
+    if not rules:
+        return [], f"; none protects {branch}"
+    holds, said = [], []
+    for number in dict.fromkeys(r.get("ruleset_id") for r in rules):
+        mine = [r for r in rules if r.get("ruleset_id") == number]
+        st, one, _ = api(f"repos/{full}/rulesets/{number}") if number is not None else (0, None, "")
+        actors = one.get("bypass_actors") if st == 200 and isinstance(one, dict) else None
+        if not isinstance(actors, list):
+            said.append("who may go round it: unknown")
+        elif actors:
+            said.append("may go round it: " + _names([_bypass(a) for a in actors]))
+        open_door = any(isinstance(a, dict) and a.get("actor_type") == "RepositoryRole" and a.get("actor_id") == 4
+                        and a.get("bypass_mode") != "pull_request" for a in actors or [])
+        holds += [] if open_door else mine
+    kinds = list(dict.fromkeys(str(r.get("type") or "rule without a name") for r in rules))
+    return holds, f"; {branch}: {', '.join(kinds)}; " + "; ".join(dict.fromkeys(said))
+
+
 def audit_repo(full, api=gh_api):
     res = {}
     branch_rules = None  # None: could not be read
-    for name, ep in [("vulnerability_alerts", "/vulnerability-alerts"), ("dependabot_alerts", "/dependabot/alerts"),
-                     ("secret_scanning", "/secret-scanning/alerts"), ("branch_protection", "/branches/{b}/protection"),
+    for name, ep in [("vulnerability_alerts", "/vulnerability-alerts"), ("dependabot_alerts", f"/dependabot/alerts?state=open&per_page={PER_PAGE}"),
+                     ("secret_scanning", f"/secret-scanning/alerts?state=open&per_page={PER_PAGE}"), ("branch_protection", "/branches/{b}/protection"),
                      ("rulesets", "/rulesets")]:
         if "{b}" in ep:
             _, info, _ = api(f"repos/{full}")
-            ep = ep.replace("{b}", (info or {}).get("default_branch") or "main")
+            default = (info or {}).get("default_branch") or "main"
+            ep = ep.replace("{b}", default)
         st, data, msg = api(f"repos/{full}{ep}")
         state = classify(st, msg)
         warn = name in ("vulnerability_alerts", "dependabot_alerts", "secret_scanning") and state == "off"
         if name in ("dependabot_alerts", "secret_scanning") and state == "on" and isinstance(data, list):
             n_open = sum(1 for a in data if a.get('state') == 'open')
             warn = n_open > 0
-        if name in ("dependabot_alerts", "secret_scanning") and state == "on" and isinstance(data, list):
-            state = f"on ({sum(1 for a in data if a.get('state') == 'open')} open)"
+            state = f"on ({n_open} open{f'; first {PER_PAGE} read, there may be more' if len(data) >= PER_PAGE else ''})"
         if name == "rulesets" and state == "on" and isinstance(data, list) and not data:
             state = "none"
         if name == "rulesets" and st == 200 and isinstance(data, list):
             # an entry that does not say counts as a rule: no warning on a guess
             branch_rules = [r for r in data if not isinstance(r, dict) or (
                 r.get("target") in ("branch", None) and r.get("enforcement") in ("active", None))]
+            if branch_rules:
+                holds, said = default_branch_rules(full, default, api)
+                branch_rules, state = branch_rules if holds is None else holds, state + said
         res[name] = {"state": state, "detail": msg, "warn": warn}
     st, data, msg = api(f"repos/{full}/actions/permissions/workflow")
     perm = (data or {}).get("default_workflow_permissions") if st == 200 else None
@@ -918,7 +977,7 @@ def main(argv=None):
     c = sub.add_parser("changed", help="the same scan for uncommitted changes only"); c.add_argument("path", nargs="?", default=".")
     c.add_argument("--staged", action="store_true"); c.add_argument("--json", action="store_true")
     g = sub.add_parser("gh", help="GitHub security settings of a repository or an owner"); g.add_argument("target"); g.add_argument("--json", action="store_true")
-    g.add_argument("--limit", type=int, default=100)
+    g.add_argument("--limit", type=int, default=100, help="how many repositories of an owner to read")
     dv = sub.add_parser("device", help="Windows security settings, read without admin rights"); dv.add_argument("--json", action="store_true")
     sub.add_parser("pwned", help="has a password leaked; typed hidden, five hash characters leave this computer")
     ic = sub.add_parser("incident", help="ordered checklist for an incident"); ic.add_argument("name", nargs="?")
@@ -943,7 +1002,8 @@ def main(argv=None):
             return 0
         for site, st, d, age in due:
             print(f"  due {site:30} {st:9} last {d} ({age} days)")
-        print(f"{len(due)} site(s) due for a re-search" if due else "nothing due")
+        print(f"{len(due)} site(s) due for a re-search" if due else
+              "nothing due" if os.path.exists(args.file) else f"no such file, so nothing is recorded yet: {args.file}")
         return 1 if due else 0
 
     if args.cmd in ("oversight", "agentdefs"):
@@ -1067,14 +1127,17 @@ def main(argv=None):
         return 1 if finds else 0
 
     if args.cmd == "repo":
+        commits, partial = history_read(args.path)
         engine, finds = scan_repo(args.path)
         finds += [dict(f, rule="workflow:" + f["issue"]) for f in workflow_findings(local_workflows(args.path))]
         client = client_env_findings(args.path)
         finds += client
         if args.json:
-            print(json.dumps({"engine": engine, "findings": finds}, indent=1))
+            print(json.dumps({"engine": engine, "commits": commits, "partial": partial, "findings": finds}, indent=1))
         else:
-            print(f"engine: {engine}  findings: {len(finds)}")
+            print(f"engine: {engine}  commits read: {commits}  findings: {len(finds)}")
+            if partial:
+                print(f"NOT THE WHOLE HISTORY: {partial}")
             for f in finds:
                 more = f"  ({f['framework']}; {f['places']} file{'s' if f['places'] != 1 else ''})" if f.get("places") else ""
                 print(f"  {f['rule']:22} {f.get('commit') or '':12} {f.get('file') or ''} {f.get('match') or f.get('uses') or ''}{more}")
@@ -1088,13 +1151,25 @@ def main(argv=None):
 
     if not shutil.which("gh"):
         sys.exit("gh CLI not found")
+    if args.limit < 1:
+        print("--limit must be 1 or more", file=sys.stderr)
+        return 2
     if "/" in args.target:
         repos = [args.target]
     else:
-        r = subprocess.run(["gh", "repo", "list", args.target, "--limit", str(args.limit), "--no-archived",
+        r = subprocess.run(["gh", "repo", "list", args.target, "--limit", str(args.limit + 1), "--no-archived",
                             "--json", "nameWithOwner", "-q", ".[].nameWithOwner"], capture_output=True, text=True)
         repos = r.stdout.split()
+        if r.returncode or not repos:
+            print(f"no repository read for {args.target}: {(r.stderr or '').strip() or 'the list is empty'}", file=sys.stderr)
+            return 2
+        if len(repos) > args.limit:
+            repos = repos[:args.limit]
+            print(f"only the first {args.limit} repositories are read, there are more: --limit N", file=sys.stderr)
     report = {full: audit_repo(full) for full in repos}
+    blind = [full for full, res in report.items() if res and all(v["state"] in ("unknown", "None") for v in res.values())]
+    if blind:
+        print(f"nothing could be read about {', '.join(blind)}: check the name and `gh auth status`", file=sys.stderr)
     if args.json:
         print(json.dumps(report, indent=1))
     else:
@@ -1108,7 +1183,7 @@ def main(argv=None):
                for res in report.values() for k in ("can_push", "open_invitations", "deploy_keys")):
             print("can_push, open_invitations, deploy_keys: only the owner knows whether each one still belongs there "
                   "(Settings, Collaborators; Settings, Deploy keys)")
-    return 1 if any(v.get("warn") for res in report.values() for v in res.values()) else 0
+    return 1 if any(v.get("warn") for res in report.values() for v in res.values()) else 2 if len(blind) == len(report) else 0
 
 
 if __name__ == "__main__":

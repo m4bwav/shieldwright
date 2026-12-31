@@ -2,6 +2,17 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.13.0 (2026-12-31)
+
+A result now says how much was read. Because: R-20261231-1, Curtis, *Cybersecurity and AI Auditing* (ch. 5 and 7), and what a run over our own commands showed.
+
+- `sw.py gh` asks GitHub for the open alerts only, 100 at a time, and says when there may be more. Before, it counted the open ones among the newest 30 of all states, so closed alerts could fill the page and an open one behind them was missed.
+- `sw.py gh` reads what an active ruleset does for the default branch: the rules, and who may go round them. A ruleset for other branches, one that only asks Copilot for a review, or one that the write role may go round no longer silences the warning on `can_push`. What only an admin may see is `unknown`.
+- `sw.py gh OWNER` with a mistyped name, or without a login, printed nothing and ended with exit code 0. It now ends with 2 and says why. It also says when `--limit` (100) left repositories out.
+- `sw.py repo` prints how many commits it read, and `NOT THE WHOLE HISTORY` for a shallow or single-branch clone; in `--json` these are `commits` and `partial`. When gitleaks itself fails, the built-in scan runs; before, that counted as no findings.
+- `sw.py optout` says when the file does not exist.
+- Leaked keys: rotation is done when the old value is refused (book rule, not tried here).
+
 ## 0.12.0 (2026-12-25)
 
 - New `sw.py gitconfig PATH... [--json]` (code in `scripts/gitstarts.py`): the programs that a folder's own `.git` would start. A repository's config and hooks can name programs, and Git starts some of them for a plain `git status`, which editors and coding agents run by themselves when a folder is opened. `git clone` never brings such settings along; a zip, a stick or a shared folder does. HIGH is what starts without being asked for (`core.fsmonitor`, hooks, content filters also of Git LFS, external diff, a pager or editor that is not a plain name, signature and transport programs, an `ext::` address, settings from another computer), warn is what waits for its command (an alias, a merge driver, a difftool). Bare repositories, submodules, worktrees, `.git` files and links, included files and the repository that a subfolder belongs to are read too. A path on another computer is named, never opened. The hooks and filters that Git LFS installs are recognised by their exact text and not listed. It asks Git to parse one file at a time from an empty folder and runs nothing of the repository. No command of `sw.py` takes `git.exe` from the current folder any more, where Windows looks first.
