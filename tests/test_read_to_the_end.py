@@ -106,7 +106,17 @@ class Owner(unittest.TestCase):
         self.assertEqual((code, "o/c" in out, "only the first 2 repositories" in err), (0, False, True))
         self.assertEqual(self.owner("--limit", "2", stdout="o/a\no/b\n")[0][2], "")
         for limit in ("0", "-3"):
-            self.assertEqual(run("gh", "someone", "--limit", limit)[0] if sw.shutil.which("gh") else 2, 2)
+            (code, _, err), ran = self.owner("--limit", limit, stdout="o/a\n")
+            self.assertEqual((code, err.strip(), ran.called), (2, "--limit must be 1 or more", False))
+
+
+class Ledger(unittest.TestCase):
+    def test_a_file_that_is_not_there(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "removals.csv")
+            self.assertIn("no such file", run("optout", path)[1])
+            run("optout", path, "--add", "Somesite", "--status", "removed")
+            self.assertEqual(run("optout", path)[:2], (0, "nothing due\n"))
 
 
 class History(unittest.TestCase):
