@@ -92,8 +92,8 @@ class Gh(unittest.TestCase):
         answers = {
             "repos/o/r": (200, {"default_branch": "main"}, ""),
             "repos/o/r/vulnerability-alerts": (204, None, ""),
-            "repos/o/r/dependabot/alerts": (200, [{"state": "open"}, {"state": "fixed"}], ""),
-            "repos/o/r/secret-scanning/alerts": (404, {}, "Secret scanning is disabled on this repository."),
+            "repos/o/r/dependabot/alerts?state=open&per_page=100": (200, [{"state": "open"}, {"state": "fixed"}], ""),
+            "repos/o/r/secret-scanning/alerts?state=open&per_page=100": (404, {}, "Secret scanning is disabled on this repository."),
             "repos/o/r/branches/main/protection": (403, {}, "Upgrade to GitHub Pro or make this repository public to enable this feature."),
             "repos/o/r/rulesets": (200, [], ""),
             "repos/o/r/actions/permissions/workflow": (200, {"default_workflow_permissions": "write"}, ""),
