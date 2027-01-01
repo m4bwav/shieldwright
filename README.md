@@ -2,7 +2,7 @@
 
 # shieldwright
 
-Defensive security for one person and their family, as an agent plugin. It finds secrets leaked in your git history and walks you through rotating and scrubbing them, audits your GitHub repos' security settings, checks a Windows PC, tells you whether a password is in a breach without the password leaving your machine, and gives ordered playbooks for "I think I got hacked".
+Defensive security for one person and their family, as an agent plugin. It finds secrets leaked in your git history and walks you through rotating and scrubbing them, audits your GitHub repos' security settings, checks a Windows PC, looks at the skills, agents and project folders you take from other people, tells you whether a password is in a breach without the password leaving your machine, and gives ordered playbooks for "I think I got hacked".
 
 Defensive only: it checks what you own and refuses attack tooling.
 
@@ -29,10 +29,13 @@ Full documentation is on the [wiki](https://github.com/m4bwav/shieldwright/wiki)
 - "Was my password breached?"
 - "I clicked a phishing link", "my account got hacked", "I lost my phone"
 - "Set up 2FA for the family"
+- "Is this skill safe to install?", "is this agent really read-only?"
+- "Somebody sent me a project as a zip. Can I open it?"
+- "Take me off the people-search sites"
 
 ## sw.py
 
-Standard library only, read-only. Exit 1 means findings (for `gh`: vulnerability alerts, Dependabot alerts or secret scanning off, open alerts, a write-default workflow token, other people who can push to a default branch without a rule, or an idle deploy key that can write; each is marked WARN).
+Standard library only, and read-only, apart from the list that `optout --add` keeps. Exit 1 means findings (for `gh`: vulnerability alerts, Dependabot alerts or secret scanning off, open alerts, a write-default workflow token, other people who can push to a default branch without a rule, or an idle deploy key that can write; each is marked WARN).
 
 | Command | Does |
 |---|---|
@@ -47,6 +50,7 @@ Standard library only, read-only. Exit 1 means findings (for `gh`: vulnerability
 | `sw.py agentdefs [PATH...]` | agent definitions of Claude Code, Codex and Copilot whose limits do not hold: a sandbox setting or a field name the product does not read there, or "read-only" in the text beside tools that write; exit 1 on a finding |
 | `sw.py gitconfig PATH...` | for a folder that somebody sent you: the programs its own `.git` (config, hooks, included files) would start, some of them by a plain `git status`; runs nothing; exit 1 on a HIGH line |
 | `sw.py names [PATH...]` | packages (PyPI, npm, crates.io), GitHub repositories and domains that a skill tells the agent to use and that nobody owns, so that anyone could take them; asks the public registries, `--list` asks nobody; exit 1 on a HIGH line, 2 when no registry answered |
+| `sw.py optout FILE [--add SITE]` | your list of removals from people-search sites, in a CSV file you name; prints the sites due for another look, exit 1 when there are any |
 | `sw.py incident [NAME]` | ordered steps for token-in-commit, clicked-link, account-taken-over, lost-phone, ransom-note, sextortion-email |
 
 The agent never runs history rewrites, force-pushes or revocations itself; it prints them for you.
