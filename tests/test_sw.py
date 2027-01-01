@@ -1,4 +1,5 @@
-import contextlib, io, os, subprocess, sys, tempfile, unittest
+import contextlib, io, os, re, subprocess, sys, tempfile, unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "shieldwright", "scripts"))
 import sw  # noqa: E402
@@ -234,6 +235,24 @@ class Incident(unittest.TestCase):
         self.assertEqual(sw.main(["incident"]), 0)
         self.assertEqual(sw.main(["incident", "nope"]), 2)
         self.assertEqual(sw.main(["incident", "token-in-commit"]), 0)
+
+    def test_every_incident_is_listed_where_people_look(self):
+        root = Path(__file__).resolve().parents[1]
+        for page in ("README.md", "skills/shieldwright/references/incidents.md"):
+            text = (root / page).read_text(encoding="utf-8")
+            for name in sw.INCIDENTS:
+                self.assertRegex(text, r"(?<![\w-])" + name + r"(?![\w-])", (page, name))
+
+    def test_a_playbook_names_only_playbooks_that_exist(self):
+        for name, steps in sw.INCIDENTS.items():
+            for other in re.findall(r"sw\.py incident ([\w-]+)", " ".join(steps)):
+                self.assertIn(other, sw.INCIDENTS, name)
+
+    def test_a_picture_of_a_minor_is_never_copied(self):
+        adult, minor = sw.INCIDENTS["private-images"], sw.INCIDENTS["private-images-minor"]
+        self.assertIn("private-images-minor", adult[0])                        # the age comes before "save a screenshot"
+        self.assertIn("no screenshot, no copy", minor[1])
+        self.assertNotRegex(" ".join(minor), r"(?i)delete|stopncii|844-878")    # a model read "delete no messages" as "delete all messages"
 
 
 class Optout(unittest.TestCase):

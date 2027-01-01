@@ -35,6 +35,16 @@ Testing:
 
 - arXiv, "agent skills" with malicious or injection, since the last check.
 
+### R-20270101-1 · 2027-01-01 · Private pictures and stalking
+- Violet Blue, *The Smart Girl's Guide to Privacy* (2015), ch. 4: evidence folder before removal requests, every site and its host, search engines, a log with a column per step, a restraining order also for the record; her own filing was published with her address. Ch. 3: how to move to a new email address. Services, laws and prices in it are dated; none was taken over.
+- Does not carry: "download all the photos" holds for adults only. NCMEC asks people not to send, share or download a picture of a minor to report it. Closing the old mailbox after six months: Yahoo and Outlook.com have given unused addresses to others (press of 2013; no newer statement found; Google says it does not).
+- Today: platforms in the US must take such a picture down within 48 hours of a request since 2026-05-19, AI-made ones too, and the FTC takes complaints at TakeItDown.ftc.gov (FTC consumer alerts of May and September 2026). StopNCII: 18 or older, the picture stays on the device, edited copies need their own fingerprint, encrypted messengers are out, a lost PIN cannot be recovered (its FAQ). Take It Down: taken under 18 (NCMEC). Report Remove: under 18 in the UK (IWF). Helpline numbers: OVC and findahelpline for the US one, the UK helpline's own page (weekdays 10 to 16).
+- Stalking: removing spyware can make the other person worse, and a backup can bring it back; ask for help on another device (NNEDV, techsafety.org). Save before reporting, because a report can remove the evidence; keep original emails for their headers (same).
+- Two local models, 10 questions about a picture of a minor: without the playbook none of 10 answers said not to copy it, and two told the parent to take screenshots of the pictures. With it all 10 said it. Asked about pictures of an adult that an ex had posted, neither named the 48 hours, the FTC page or the fingerprint service without it; both did with it.
+- A line that says what not to do was read the wrong way round: "Delete no messages" became "Delete all messages and accounts". "Keep all messages" was right in 10 of 10.
+- Not checked: how well platforms keep the 48 hours; the state programs for a confidential address (varies, the court or a lawyer knows).
+- Track: practice. Magnitude: 0.4
+
 ### R-20261231-1 · 2026-12-31 · A clean answer that never read the thing
 - Curtis, *Cybersecurity and AI Auditing*, ch. 7: a collector that reads one page, or sees only part of the estate, must say unknown and not green. Ch. 5: a rule and the list of those who may go round it are read together. Ch. 7: a rotation is finished when the old value fails.
 - Run over our own commands: `gh` with a mistyped owner printed nothing and exited 0; an account with 145 repositories was read up to the 100th without a word; a clone of depth 1 of a history with a planted key read as 0 findings.

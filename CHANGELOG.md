@@ -2,6 +2,16 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.14.0 (2027-01-01)
+
+Three new playbooks. Because: R-20270101-1, Violet Blue, *The Smart Girl's Guide to Privacy* (ch. 3 and 4), checked against today's services.
+
+- `sw.py incident private-images`: real intimate pictures, posted or threatened. Save first, then report; the 48 hours that US platforms have since May 2026 and where to report one that does nothing; the fingerprint service; search engines; the copyright notice last.
+- `sw.py incident private-images-minor`: the same when the person was under 18. Nobody copies the picture, also not as evidence. It is a playbook of its own, because local models that had both in one list sent an adult to the service for children and a child to the one for adults.
+- `sw.py incident stalked`: somebody knows too much, or harasses every day. Plan for safety and use another device before anything is changed or removed.
+- `references/incidents.md`: the log of what happened, with its columns. `references/accounts.md`: an old mailbox is kept, not closed, after a move to a new address.
+- `sextortion-email` no longer sends real pictures to the service for children only.
+
 ## 0.13.0 (2026-12-31)
 
 A result now says how much was read. Because: R-20261231-1, Curtis, *Cybersecurity and AI Auditing* (ch. 5 and 7), and what a run over our own commands showed.
