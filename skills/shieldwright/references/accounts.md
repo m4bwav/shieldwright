@@ -14,6 +14,7 @@ Email, password manager, phone carrier (port-out PIN), bank and payment, Apple/G
 ## Doing the check
 - Put one yes/no question per account on an askwright page ("2FA on?", "unique password?", "recovery codes saved?"). Never ask for the password itself.
 - Breached password: the user runs `SW pwned` and types it at the hidden prompt. Only the first 5 hex chars of its SHA-1 are sent (k-anonymity, `Add-Padding` header). A hit means change it everywhere it is used.
+- Moving to a new address: change it at every account first, and keep the old mailbox signed in to for years instead of closing it. Yahoo and Outlook.com have given unused addresses to new owners, who then got the password resets of the old one.
 - Breached email: point to haveibeenpwned.com in the browser; the API email search needs a paid key, so sw.py does not do it.
 - GitHub: `gh auth status` shows the token scopes; review Settings, Sessions, SSH keys, Personal access tokens (delete unused, set expiry), Applications.
 - An invitation to a stranger's GitHub repository comes from GitHub's own address, so a genuine sender proves nothing about who invited you: anybody can send 50 a day per repository with a script. It gives nothing until you accept. List the open ones with `gh api user/repository_invitations --jq '.[] | [.id, .repository.full_name, .inviter.login, .permissions] | @tsv'`; leave or decline what you did not expect, and block the sender from their profile, which cancels their pending invitations.

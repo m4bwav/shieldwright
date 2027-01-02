@@ -51,7 +51,7 @@ Standard library only, and read-only, apart from the list that `optout --add` ke
 | `sw.py gitconfig PATH...` | for a folder that somebody sent you: the programs its own `.git` (config, hooks, included files) would start, some of them by a plain `git status`; runs nothing; exit 1 on a HIGH line |
 | `sw.py names [PATH...]` | packages (PyPI, npm, crates.io), GitHub repositories and domains that a skill tells the agent to use and that nobody owns, so that anyone could take them; asks the public registries, `--list` asks nobody; exit 1 on a HIGH line, 2 when no registry answered |
 | `sw.py optout FILE [--add SITE]` | your list of removals from people-search sites, in a CSV file you name; prints the sites due for another look, exit 1 when there are any |
-| `sw.py incident [NAME]` | ordered steps for token-in-commit, clicked-link, account-taken-over, lost-phone, ransom-note, sextortion-email |
+| `sw.py incident [NAME]` | ordered steps for token-in-commit, clicked-link, account-taken-over, lost-phone, ransom-note, sextortion-email, private-images, private-images-minor, stalked |
 
 The agent never runs history rewrites, force-pushes or revocations itself; it prints them for you.
 

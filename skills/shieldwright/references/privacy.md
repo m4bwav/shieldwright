@@ -10,7 +10,7 @@ Ask one question first: what do you want to hide, and from whom? (Intro, Task 00
 
 | Scope | Start at |
 |---|---|
-| Physical safety (stalker, abuser, doxxing) | Addresses, then removal, then freezes. Devices later. Also [incidents](incidents.md). |
+| Physical safety (stalker, abuser, doxxing) | Addresses, then removal, then freezes. Devices later. First `SW incident stalked`. |
 | Digital privacy | Email and phone compartments, then [accounts](accounts.md) and [device](device.md). |
 | Identity theft worry | Reports, then freezes. |
 | Buying a home or asset privately | A lawyer. The book is not legal advice. |
