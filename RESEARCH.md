@@ -42,6 +42,7 @@ Testing:
 - Stalking: removing spyware can make the other person worse, and a backup can bring it back; ask for help on another device (NNEDV, techsafety.org). Save before reporting, because a report can remove the evidence; keep original emails for their headers (same).
 - Two local models, 10 questions about a picture of a minor: without the playbook none of 10 answers said not to copy it, and two told the parent to take screenshots of the pictures. With it all 10 said it. Asked about pictures of an adult that an ex had posted, neither named the 48 hours, the FTC page or the fingerprint service without it; both did with it.
 - A line that says what not to do was read the wrong way round: "Delete no messages" became "Delete all messages and accounts". "Keep all messages" was right in 10 of 10.
+- Added in the check: VictimConnect for a stalker who is no partner (SPARC, OVC), the National Stalking Helpline for the UK (Suzy Lamplugh Trust), inhope.org for a child's picture outside the US and UK. A longer gate in front of the adult list ("do nothing from this list") was followed worse than "stop here and run" by two local models (4 of 6 right against 5 of 6).
 - Not checked: how well platforms keep the 48 hours; the state programs for a confidential address (varies, the court or a lawyer knows).
 - Track: practice. Magnitude: 0.4
 
